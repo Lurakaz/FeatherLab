@@ -1262,13 +1262,19 @@ public static partial class Harness
         Run(11);
         slow(0.4, 0.002, false);
         Check(Logged("A server frame took 400 ms (waiting 388 ms). 1 player"), Logger.Lines.LastOrDefault(l => l.Contains("A server frame took")) ?? "no warning");
-        // Something replaces the frame's systems.
+        // Something replaces the frame's systems: the marks are put back.
         BuildLoop();
-        Run(3);
-        Run(11);
+        Run(2.1);
+        Check(UnityEngine.LowLevel.PlayerLoop.FakeLoop.subSystemList.Sum(p => p.subSystemList.Length) == 16, "something replaces Unity's frame: FeatherLab's marks are back within two seconds");
+        Run(14);
+        Check(Status().Contains("busy 12.5 ms") && SafeCount() == 0, "and measure as before: " + Line(Status(), "Load"));
         slow(0.5, 0.3, false);
-        Check(Logged("A server frame took 500 ms. 1 player"), Logger.Lines.LastOrDefault(l => l.Contains("A server frame took")) ?? "no warning");
-        Check(Status().Contains("busy at least 4.9 ms per frame (29% of the 16.7 ms a frame may take at 60 TPS; the end of the frame is not measured)") && !Status().Contains("Each frame:"), "the marks are gone: back to Mirror's own figure, which says so");
+        Check(Logged("A server frame took 500 ms (scripts 300 ms, waiting 190 ms). 1 player"), Logger.Lines.LastOrDefault(l => l.Contains("A server frame took")) ?? "no warning");
+        // Something that does so all the time is left alone after a few times.
+        for (int i = 0; i < 6; i++) { BuildLoop(); Run(2.5); }
+        Check(UnityEngine.LowLevel.PlayerLoop.FakeLoop.subSystemList.Sum(p => p.subSystemList.Length) == 10 && Status().Contains("\n  Each frame: not measured part by part (another plugin replaces Unity's frame again and again).\n"), "after the fifth time they stay out, and the status says why");
+        Run(3);
+        Check(Status().Contains("busy at least 4.9 ms per frame (29% of the 16.7 ms a frame may take at 60 TPS; the end of the frame is not measured)"), "the marks are gone: back to Mirror's own figure, which says so");
         Plug.Disable(); Plug = null;
         Check(UnityEngine.LowLevel.PlayerLoop.FakeLoop.subSystemList.Sum(p => p.subSystemList.Length) == 10, "plugin disabled: only what was there");
 
@@ -1499,7 +1505,7 @@ public static partial class Harness
         var admin = new FakeSender { Perms = PlayerPermissions.ServerConfigs };
         string r = Command(new FakeSender(), "featherlab", "set");
         Check(LastCommandOk && r.Contains("\n  fast_player_updates: true\n") && r.Contains("\n  far_player_distance: 40\n") && r.Contains("\n  skip_server_visuals: true\n") && r.Contains("\n  body_cleanup.max_count: 30\n") && r.Contains("\n  never_hide_items: MicroHID,SCP244a,SCP244b\n") &&
-              r.Contains("\n  shot_queue_timeout_seconds: 2.5\n"), "lists every setting with its value");
+              r.Contains("\n  hit_registration.behind_cover_ms: 200\n"), "lists every setting with its value");
         r = Command(new FakeSender(), "featherlab", "set", "fast_player_updates", "false");
         Check(!LastCommandOk && r.Contains("Required permission: ServerConfigs") && UpdatesOn, "changing one needs the ServerConfigs permission");
         r = Command(admin, "featherlab", "set", "fast_player_updates", "false");
@@ -1684,7 +1690,7 @@ public static partial class Harness
     static void ObjectUpdatesTest()
     {
         Console.WriteLine("== object updates: compared with Mirror's own code");
-        Start(c => { NoCleanup(c); SetF(c, "ShotQueueTimeoutSeconds", 0f); }, false);
+        Start(NoCleanup, false);
         Check(Transparent && ObjectsOn && PrefixesOn(BroadcastMethod).Count == 1, "on by default with Harmony, and transparent (" + GetF(Objects, "Why") + ")");
         string wrong = null;
         int frames = 0, messages = 0, spared = 0;
@@ -1817,7 +1823,7 @@ public static partial class Harness
         Frame(1.0 / 60);
         Check(PrefixesOn(BroadcastMethod).Count == 0 && ((NetworkIdentity[])GetF(Objects, "_owners")).All(x => (object)x == null), "the patch is removed, and the list is empty");
 
-        Start(c => { NoCleanup(c); SetF(c, "ShotQueueTimeoutSeconds", 0f); }, false);
+        Start(NoCleanup, false);
         // A failure while looking for changes: Mirror does the whole frame.
         var bad = new NetWorld();
         for (int i = 0; i < 3; i++) bad.Players.Add(new NetworkConnectionToClient(i));
@@ -1839,7 +1845,7 @@ public static partial class Harness
         Check(bad.Players.All(c => c.Sent.Count == 1), "from then on Mirror sends everything itself");
         NetworkConnection.RecordSent = false;
 
-        Start(c => { NoCleanup(c); SetF(c, "ShotQueueTimeoutSeconds", 0f); }, false);
+        Start(NoCleanup, false);
         Check(ObjectsOn, "a fresh start");
         Reload(c => SetF(c, "FastObjectUpdates", false));
         Check(!ObjectsOn && PrefixesOn(BroadcastMethod).Count == 0 && Status().Contains("Object updates: the game's own (fast_object_updates is off)."), "turned off by a reload: patch removed");
@@ -1948,6 +1954,7 @@ public static partial class Harness
         RunWalkers();
         // On 15.0 one of them at a time is kept awake at first, to see whether its animation goes on properly at a lower rate.
         Run(16);
+        for (int i = 0; i < 40 && PlayersAtRest < 3; i++) Run(0.1);
         Check(PlayersAtRest == 3, "three Class-D rest");
         PatchAs("rules.plugin", rules, Other);
         Run(14);

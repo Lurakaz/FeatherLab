@@ -17,6 +17,7 @@
 #   HARMONY=<a real 0Harmony.dll>  CEDMOD14=, CEDMOD15=<folder with CedMod's FpcServerPositionDistributorPatch.cs for that version>
 #   EXILED14=, EXILED15=<folder with EXILED's GhostModePatch.cs and RoleSyncExtraFunctionality.cs for that version>
 # SETS="main harmony guests" runs only some of them (main is everything but the last two).
+# What hit registration does to a shot has checks and a shooting range of its own: hits/build.sh.
 # The fake game is compiled with Roslyn (optimized, like the game's build) so that the shot queue's IL has the game's shape;
 # everything else with Mono's mcs.
 set -euo pipefail
@@ -46,7 +47,7 @@ build_set() { # <14|15> <dir> <defines, ;-separated> <optimize +/-> <graft: yes/
   mcs -nologo -target:library "$d" -out:"$out"/CommandSystem.Core.dll fake/CommandSystem.cs
   local more=(); [[ "$defs" == *GUESTS* ]] && more=(fake/Guests.cs)
   roslyn -target:library "$d" -optimize$opt -nowarn:169,649,414,67,649 -out:"$out"/$game.dll -r:"$out"/UnityEngine.CoreModule.dll -r:"$out"/UnityEngine.PhysicsModule.dll -r:"$out"/Mirror.dll \
-    -r:"$out"/UnityEngine.AnimationModule.dll -r:"$out"/Pooling.dll -r:"$out"/CommandSystem.Core.dll fake/AssemblyCSharp.cs fake/Players.cs fake/Effects.cs fake/Firearms.cs fake/Models.cs fake/Map.cs fake/Scene.cs "${more[@]}"
+    -r:"$out"/UnityEngine.AnimationModule.dll -r:"$out"/Pooling.dll -r:"$out"/CommandSystem.Core.dll fake/AssemblyCSharp.cs fake/Players.cs fake/Effects.cs fake/Firearms.cs fake/Shots.cs fake/Models.cs fake/Map.cs fake/Scene.cs "${more[@]}"
   mcs -nologo -target:library "$d" -nowarn:169,649,414 -out:"$out"/LabApi.dll -r:System.Core.dll -r:"$out"/UnityEngine.CoreModule.dll -r:"$out"/UnityEngine.PhysicsModule.dll -r:"$out"/Mirror.dll -r:"$out"/CommandSystem.Core.dll -r:"$out"/Pooling.dll -r:"$out"/$game.dll fake/LabApi.cs
   cp ../artifacts/plugin$v/FeatherLab.dll "$out"/
   if [ "$graft" = yes ]; then

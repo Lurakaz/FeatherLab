@@ -67,6 +67,13 @@ namespace UnityEngine
             float s = (float)Math.Sin(half);
             return new Quaternion(axis.x * s, axis.y * s, axis.z * s, (float)Math.Cos(half));
         }
+        public static Quaternion Inverse(Quaternion q) { return new Quaternion(-q.x, -q.y, -q.z, q.w); }
+        public static float Dot(Quaternion a, Quaternion b) { return a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w; }
+    }
+
+    public struct Ray
+    {
+        public Vector3 origin, direction;
     }
 
     /// <summary>A box in the world, as Unity's.</summary>
@@ -165,10 +172,20 @@ namespace UnityEngine
     public static class Application
     {
         public delegate void LogCallback(string condition, string stackTrace, LogType type);
-        public static event LogCallback logMessageReceived;
+        public static event LogCallback logMessageReceived, logMessageReceivedThreaded;
+        public static string version { get { return "0.0.0-harness"; } }
         /// <summary>Harness: what Unity writes to the server's log, and whether anyone listens.</summary>
-        public static void FakeLog(string text, LogType type) { if (logMessageReceived != null) logMessageReceived(text, "", type); }
+        public static void FakeLog(string text, LogType type, string trace = "") { if (logMessageReceived != null) logMessageReceived(text, trace, type); if (logMessageReceivedThreaded != null) logMessageReceivedThreaded(text, trace, type); }
         public static bool FakeHeard { get { return logMessageReceived != null; } }
+        public static bool FakeHeardByThreads { get { return logMessageReceivedThreaded != null; } }
+    }
+
+    public static class SystemInfo
+    {
+        public static string processorType { get { return "Harness CPU "; } }
+        public static int processorCount { get { return 8; } }
+        public static int systemMemorySize { get { return 16384; } }
+        public static string operatingSystem { get { return "Harness OS"; } }
     }
 
     public static class Debug
@@ -280,6 +297,7 @@ namespace UnityEngine
         public Vector3 FakeForward = new Vector3(0, 0, 1);
         public Vector3 forward { get { return FakeForward; } }
         public Vector3 localScale { get { Reads++; return FakeScale; } set { FakeScale = value; } }
+        public Vector3 lossyScale { get { return FakeScale; } }
         public Transform parent { get { return FakeParent; } set { FakeParent = value; } }
         public Quaternion localRotation { get { return FakeRot; } set { FakeRot = value; } }
         public void Rotate(Vector3 eulers) { FakeRot = FakeRot * Quaternion.AngleAxis(eulers.magnitude, eulers.normalized); }

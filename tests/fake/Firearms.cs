@@ -27,6 +27,8 @@ namespace InventorySystem.Items.Firearms.Modules.Misc
         {
             get { return FakeNetworkTime.Time - CreationTimestamp; }
         }
+
+        public void ProcessShot(InventorySystem.Items.Firearms.Firearm firearm, Action<ReferenceHub> processingMethod) { }
     }
 
     public class FullAutoRateLimiter

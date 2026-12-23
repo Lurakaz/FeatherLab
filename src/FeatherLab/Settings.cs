@@ -58,8 +58,17 @@ namespace FeatherLab
         /// <summary>Turn off the shadows of light toys (keep_light_toy_shadows is false).</summary>
         public bool ToyLightShadowsOff;
 
-        /// <summary>The shot queue timeout in seconds; 0 = the game's own.</summary>
-        public double ShotTimeout = 2.5;
+        /// <summary>Shots are checked against what the shooter saw (see Hits.HitRegistration).</summary>
+        public bool HitRegistration = true;
+
+        /// <summary>How long somebody may be out of sight and still be hit (seconds), and how long a shot may wait (seconds; 0 = the game's own 0.22).</summary>
+        public double Cover = 0.2, LateShots = 0.5;
+
+        /// <summary>How far a bullet may pass from a body and still count (meters).</summary>
+        public float Margin = 0.01f;
+
+        /// <summary>FeatherLab writes a file about how the server runs (see DataLog).</summary>
+        public bool DataLog = true;
 
         /// <summary>Hide items beyond the fog from players with a body (see ItemHiding).</summary>
         public bool HideItems = true;
@@ -78,12 +87,6 @@ namespace FeatherLab
         public bool WantsCleanupChanges
         {
             get { return !DryRun && (Bodies.Enabled || Items.Active); }
-        }
-
-        /// <summary>Whether the shot queue timeout is set (it changes gameplay if it can be applied).</summary>
-        public bool WantsShotTimeout
-        {
-            get { return ShotTimeout > 0; }
         }
 
         public static Settings From(PerfConfig c)
@@ -114,7 +117,13 @@ namespace FeatherLab
             s.WorkerThreads = Clamp(c.JobWorkerThreads, -1, 128, "job_worker_threads", s);
             s.StaticToysAfter = c.StaticToysAfterSeconds <= 0 ? 0 : Clamp(c.StaticToysAfterSeconds, 5, 3600, "static_toys_after_seconds", s);
             s.ToyLightShadowsOff = !c.KeepLightToyShadows;
-            s.ShotTimeout = ShotTimeoutFrom(c.ShotQueueTimeoutSeconds, s);
+            HitRegistrationConfig h = c.HitRegistration ?? new HitRegistrationConfig();
+            s.HitRegistration = h.Enabled;
+            s.Cover = Clamp(h.BehindCoverMs, 100, 400, "hit_registration.behind_cover_ms", s) / 1000.0;
+            s.LateShots = h.LateShotsMs <= 0 ? 0 : Clamp(h.LateShotsMs, 220, 1000, "hit_registration.late_shots_ms", s) / 1000.0;
+            if (s.LateShots <= Hits.HitRegistration.GameLateShots) s.LateShots = 0;
+            s.Margin = ClampF(h.MarginCm, 0, 5, 1, "hit_registration.margin_cm", s) / 100f;
+            s.DataLog = c.DataLog;
             s.HideItems = c.HideItemsBeyondFog;
             try
             {
@@ -234,26 +243,6 @@ namespace FeatherLab
                 s.Warnings.Add("body_cleanup.keep_roles: ignoring unknown role " + string.Join(", ", unknown.ToArray()) + ".");
         }
 
-        // 0 = the game's own timeout (0.22f), which is also what 0.22 means. Compared as float, the type of the setting and
-        // of the game's constant.
-        private static double ShotTimeoutFrom(float value, Settings s)
-        {
-            const string key = "shot_queue_timeout_seconds";
-            if (float.IsNaN(value) || float.IsInfinity(value))
-            {
-                s.Warnings.Add(key + " is not a number; keeping the game's own 0.22.");
-                return 0;
-            }
-            if (value <= 0f) return 0;
-            float used = value;
-            if (value < 0.22f || value > 2.5f)
-            {
-                used = value < 0.22f ? 0.22f : 2.5f;
-                s.Warnings.Add(key + ": " + value.ToString(Fmt.C) + " is outside 0.22 to 2.5; using " + used.ToString(Fmt.C) + ".");
-            }
-            return used == 0.22f ? 0 : used;
-        }
-
         private static int Clamp(int value, int min, int max, string key, Settings s)
         {
             if (value >= min && value <= max) return value;
@@ -304,7 +293,10 @@ namespace FeatherLab
                 StaticToysAfter > 0 ? "toys made static after " + StaticToysAfter.ToString(Fmt.C) + " s without moving" : "toys left as they are",
                 ToyLightShadowsOff ? "light toy shadows off" : "light toy shadows kept",
                 HideItems ? "items beyond the fog hidden" : "items beyond the fog sent",
-                ShotTimeout > 0 ? "shot queue timeout " + Fmt.F(ShotTimeout, "0.##") + " s" : "shot queue timeout the game's own",
+                HitRegistration
+                    ? "hit registration on (behind cover up to " + Fmt.F(1000 * Cover, "0") + " ms, late shots " + (LateShots > 0 ? "up to " + Fmt.F(1000 * LateShots, "0") + " ms" : "as the game") + ", margin " + Fmt.F(100 * Margin, "0.#") + " cm)"
+                    : "hit registration the game's own",
+                "data log " + (DataLog ? "on" : "off"),
             };
             if (DryRun) parts.Add("DRY RUN (nothing is removed)");
             return string.Join(", ", parts.ToArray());

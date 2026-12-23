@@ -81,11 +81,29 @@ namespace FeatherLab
         [Description("Item types that are never hidden from players beyond the fog (names from the game's ItemType list).")]
         public List<string> NeverHideItems { get; set; } = new List<string> { "MicroHID", "SCP244a", "SCP244b" };
 
-        [Description("CHANGES GAMEPLAY. How many seconds the server keeps a queued shot of an automatic weapon, a shotgun or the particle disruptor before it drops the shot. The game drops shots that waited more than 0.22 seconds, which loses shots of players whose packets arrive in bursts; a higher value rejects fewer of them. 0.22 to 2.5; 0 (or 0.22) keeps the game's own. Needs Harmony 2 (0Harmony.dll in LabAPI's dependencies folder). While it is in effect, FeatherLab does not report itself as transparent, so the server is not flagged as transparently modded. If it was off when the server started, turning it on takes effect after a restart.")]
-        public float ShotQueueTimeoutSeconds { get; set; } = 2.5f;
+        [Description("CHANGES GAMEPLAY. Hit registration: a shot that was on an enemy on the shooter's screen hits that enemy on the server too. The game goes back in time for every shot, but not for how the enemy stood and moved, not for other players who stand in the way by now, and not to the right place when a connection stutters, so some shots that were clearly on somebody do not count. FeatherLab checks every shot against what the shooter saw. Damage, spread, range and fire rate stay the game's, no bullet goes through a wall, and a high ping is no advantage (behind_cover_ms). Needs Harmony 2 (0Harmony.dll in LabAPI's dependencies folder). While this is on, FeatherLab does not report itself as transparent. If it was off when the server started, turning it on takes effect after a restart.")]
+        public HitRegistrationConfig HitRegistration { get; set; } = new HitRegistrationConfig();
 
         [Description("Performance monitor: measures how long server frames take and reports it. Changes nothing.")]
         public MonitorConfig Monitor { get; set; } = new MonitorConfig();
+
+        [Description("Write a small file about how the server runs (LabAPI/configs/<port>/FeatherLab/logs): a line a minute, slow frames and what happened in them, errors, and what became of the players' shots. When something is wrong, it can be sent in together with the server's own log. It has no names, SteamIDs or IP addresses in it. At most 1 MB per file, and only the newest 15 files stay. Another thread writes it, so the server never waits for the disk.")]
+        public bool DataLog { get; set; } = true;
+    }
+
+    public sealed class HitRegistrationConfig
+    {
+        [Description("Turn hit registration on.")]
+        public bool Enabled { get; set; } = true;
+
+        [Description("Fairness: how long an enemy may already be out of the shooter's sight and still be hit (milliseconds). Everybody sees the others a little in the past, the more the higher the ping, so somebody can be hit who has just got behind a wall. The game allows that for 320 to 400 milliseconds, whatever the ping. With 200, players with a ping up to about 120 lose nothing, and those with a higher one have to hit their enemy before he is in cover. The same limit goes for shots from around a corner. 100 to 400.")]
+        public int BehindCoverMs { get; set; } = 200;
+
+        [Description("Late shots: how long a shot of an automatic weapon, a shotgun or the particle disruptor may wait on the server before it is dropped (milliseconds). When a connection stutters, a player's shots arrive all at once and have to wait for each other; the game drops those that waited for more than 220. 220 to 1000; 0 (or 220) keeps the game's own.")]
+        public int LateShotsMs { get; set; } = 500;
+
+        [Description("How far a bullet may pass from an enemy's body, arms or legs and still count (centimeters): clothes and gear stick out of the hit boxes by 1 to 3. Heads get nothing, because their hit boxes are larger than the heads already. 0 to 5.")]
+        public float MarginCm { get; set; } = 1f;
     }
 
     public sealed class BodyCleanupConfig

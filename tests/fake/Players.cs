@@ -24,9 +24,7 @@ public sealed partial class ReferenceHub : NetworkBehaviour
     public ServerRoles serverRoles = new ServerRoles();
     public PlayerEffectsController playerEffectsController = new PlayerEffectsController();
     public NetworkIdentity networkIdentity = new NetworkIdentity();
-#if SL15 || GUESTS
     public InventorySystem.Inventory inventory = new InventorySystem.Inventory();
-#endif
     public int FakePlayerId;
     public int PlayerId { get { return FakePlayerId; } }
     public CentralAuth.ClientInstanceMode FakeMode = CentralAuth.ClientInstanceMode.ReadyClient;
@@ -35,8 +33,9 @@ public sealed partial class ReferenceHub : NetworkBehaviour
     /// <summary>Harness: the zone GetCurrentZone answers when no room map is set up.</summary>
     public MapGeneration.FacilityZone FakeZone;
 
-    public static bool operator ==(ReferenceHub a, ReferenceHub b) { return ReferenceEquals(a, b); }
-    public static bool operator !=(ReferenceHub a, ReferenceHub b) { return !ReferenceEquals(a, b); }
+    // As in the game: Unity's own comparison, for which somebody who has left is nobody.
+    public static bool operator ==(ReferenceHub a, ReferenceHub b) { return (UnityEngine.Object)a == (UnityEngine.Object)b; }
+    public static bool operator !=(ReferenceHub a, ReferenceHub b) { return (UnityEngine.Object)a != (UnityEngine.Object)b; }
     public override bool Equals(object other) { return ReferenceEquals(this, other); }
     public override int GetHashCode() { return System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(this); }
 }
@@ -284,6 +283,11 @@ namespace PlayerRoles.FirstPersonControl
         }
     }
 
+    public class FpcMotor
+    {
+        public RelativePositioning.RelativePosition ReceivedPosition { get; set; }
+    }
+
     public class FirstPersonMovementModule : MonoBehaviour
     {
         public Vector3 _cachedPosition;
@@ -296,6 +300,11 @@ namespace PlayerRoles.FirstPersonControl
         public PlayerMovementState SyncMovementState { get { return FakeState; } }
         public bool IsGrounded { get { return FakeGrounded; } }
         public FpcMouseLook MouseLook { get { return FakeLook; } }
+        public bool ModuleReady { get { return true; } }
+        public float MaxMovementSpeed { get { return 3.9f; } }
+        public float JumpSpeed = 4.9f;
+        readonly FpcMotor _motor = new FpcMotor();
+        public FpcMotor Motor { get { return _motor; } }
         public Thirdperson.CharacterModel FakeModel = new Thirdperson.CharacterModel();
         public Thirdperson.CharacterModel CharacterModelInstance { get { return FakeModel; } }
     }
@@ -418,6 +427,8 @@ namespace RelativePositioning
             PositionZ = z;
             OutOfRange = outOfRange;
         }
+        /// <summary>Harness: as Harness.Place writes it (the game adds the place of the waypoint).</summary>
+        public UnityEngine.Vector3 Position { get { return new UnityEngine.Vector3(PositionX / 16f, PositionY / 16f, PositionZ / 16f); } }
 
         /// <summary>Harness: relative to the first waypoint whose box holds the position.</summary>
         public RelativePosition(Vector3 targetPos)
@@ -691,7 +702,6 @@ namespace InventorySystem
 
 #endif
 
-#if SL15 || GUESTS
 namespace InventorySystem
 {
     public class Inventory : NetworkBehaviour
@@ -736,8 +746,6 @@ namespace InventorySystem.Items.Firearms.Modules
         }
     }
 }
-
-#endif
 
 #if SL15
 namespace InventorySystem.Items.Radio

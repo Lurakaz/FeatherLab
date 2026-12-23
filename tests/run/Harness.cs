@@ -256,7 +256,6 @@ public static partial class Harness
         SetF(T("Safe"), "_total", 0);
         ((System.Collections.IList)GetF(T("ShotQueue"), "Patched")).Clear();
         SetF(T("ShotQueue"), "Applied", 0.0);
-        SetF(T("ShotQueue"), "State", "off (the game's 0.22 s)");
         SetF(T("ShotQueue"), "Failure", null);
         SetF(T("ShotQueue"), "LastMatches", -1);
         SetF(T("World"), "_timingBroken", false);
@@ -345,10 +344,14 @@ public static partial class Harness
         if (map) BuildMap();
         if (LoopAtStart != null) LoopAtStart();
         var cfg = NewConfig();
+        // The game's shot code is only a stand-in here (it is tested in tests/hits): with Harmony installed, hit registration would find
+        // that out. The scenarios about it take the check away.
+        if (HasHarmony && !Hits) SetF(Sub(cfg, "HitRegistration"), "Enabled", false);
         if (configure != null) configure(cfg);
         Plug = (Plugin)Activator.CreateInstance(T("FeatherLabPlugin"));
         SetFile(cfg);
         Plug.LoadConfigs();
+        if (Hits) SkipShotCheck();
         Plug.Enable();
         Transparent = Plug.IsTransparent;
         Driver = GameObject.AllBehaviours.FirstOrDefault(c => c.GetType().FullName == "FeatherLab.Driver");
@@ -380,7 +383,7 @@ public static partial class Harness
     }
 
     // FeatherLab's static state, as it is when the plugin's DLL has just been loaded.
-    static readonly string[] StaticParts = { "PlayerUpdates", "ObjectUpdates", "Patches", "GameCode", "ShotQueue", "FrameClock", "WorkerThreads" };
+    static readonly string[] StaticParts = { "PlayerUpdates", "ObjectUpdates", "Patches", "GameCode", "ShotQueue", "FrameClock", "WorkerThreads", "Hits.HitRegistration", "DataLog" };
     static readonly Dictionary<FieldInfo, object> Fresh = new Dictionary<FieldInfo, object>();
 
     static void RememberStatics()
@@ -403,9 +406,10 @@ public static partial class Harness
 
     static object Sub(object cfg, string section) { return GetF(cfg, section); }
 
-    /// <summary>Body and item cleanup off: for scenarios about other features (the defaults have them on).</summary>
+    /// <summary>Everything that changes gameplay off (body and item cleanup, hit registration): for scenarios about other features.</summary>
     static void NoCleanup(object c)
     {
+        SetF(Sub(c, "HitRegistration"), "Enabled", false);
         SetF(Sub(c, "BodyCleanup"), "Enabled", false);
         SetF(Sub(c, "ItemCleanup"), "Enabled", false);
     }
@@ -461,9 +465,9 @@ public static partial class Harness
     static bool Logged(string part) { return Logger.Lines.Any(l => l.Contains(part)); }
     static int LoggedCount(string part) { return Logger.Lines.Count(l => l.Contains(part)); }
     static string Status() { return Command(new FakeSender(), "featherlab"); }
-    const string HarmonyAdvice = "shot_queue_timeout_seconds needs Harmony 2";
+    const string HarmonyAdvice = "hit_registration needs Harmony 2";
     const string HarmonyAdvice2 = "fast_object_updates needs Harmony 2";
-    const string Version = "1.0.0";
+    const string Version = "1.1.0";
     /// <summary>No warning or error, apart from the advice to install Harmony (expected on a server without it).</summary>
     static bool NoWarnings() { return !Logger.Lines.Any(l => (l.Contains("[WARN]") || l.Contains("[ERROR]")) && !l.Contains(HarmonyAdvice) && !l.Contains(HarmonyAdvice2)); }
     static object Gas { get { return GetF(T("Core"), "Gas"); } }
@@ -496,9 +500,10 @@ public static partial class Harness
         Check(Plug.Name == "FeatherLab" && Plug.Version.ToString() == Version && Plug.RequiredApiVersion.ToString() == api, "name FeatherLab, version " + Version + ", built for LabAPI " + api);
         Check(P.GetName().Version.ToString(3) == Version, "the file itself carries the same version (Windows shows that one)");
         Check(!Transparent, "default config without Harmony: body and item cleanup are on, so the plugin does not report itself as transparent");
-        Check(Logged("FeatherLab does not report itself as transparent: body or item cleanup is on."), "the startup line says why");
+        Check(Logged("FeatherLab does not report itself as transparent: body or item cleanup is on and hit registration is on."), "the startup line says why");
         Check(Driver != null, "frame driver component created");
-        Check(ServerEvents.Subscribers == 4 && PlayerEvents.Subscribers == 3, "subscribed to 4 server events and 3 player events");
+        Check(ServerEvents.Subscribers == 4 && PlayerEvents.Subscribers == 4, "subscribed to 4 server events and 3 player events (Joined twice, once for the data log)");
+        Check(ServerEvents.LogSubscribers == 2 && PlayerEvents.LogSubscribers == 2 && Application.FakeHeardByThreads, "and to what else the data log wants to know");
 #if SL15
         const string far = "far players hidden beyond 40 m, ", gas = "";
 #else
@@ -511,7 +516,8 @@ public static partial class Harness
                      "bodies at rest frozen after 5 s, looks off on the server, worker threads measured, " +
                      "sealed zones on, fallen items on, bodies removed after 300 s (eaten ones after 60 s), at most 30 bodies, " +
                      "items removed after 300 s, at most 150 items, ammo merged within 3 m, pass every 5 s, " + gas +
-                     "toys made static after 10 s without moving, light toy shadows kept, items beyond the fog hidden, shot queue timeout 2.5 s."), "startup line names the settings");
+                     "toys made static after 10 s without moving, light toy shadows kept, items beyond the fog hidden, " +
+                     "hit registration on (behind cover up to 200 ms, late shots up to 500 ms, margin 1 cm), data log on."), "startup line names the settings");
         Check(NoWarnings(), "no warnings with the default config (apart from the Harmony advice)");
         Check(LoggedCount(HarmonyAdvice) == 1 && LoggedCount(HarmonyAdvice2) == 1, "without Harmony: one line of advice for each of the two parts that need it");
         Check(P.GetTypes().Length > 10, "all plugin types load without Harmony installed (LabAPI reads them all)");
@@ -693,7 +699,7 @@ public static partial class Harness
     static void DryRun()
     {
         Console.WriteLine("== dry run");
-        Start(c => SetF(c, "DryRun", true));
+        Start(c => { SetF(c, "DryRun", true); SetF(Sub(c, "HitRegistration"), "Enabled", false); });
         Check(Transparent, "dry run: transparent");
         var items = Enumerable.Range(0, 12).Select(i => Item(V(i, 0, 5))).ToList();
         var bodies = Enumerable.Range(0, 3).Select(i => new Ragdoll(V(i, 0, 9))).ToList();
@@ -1439,7 +1445,7 @@ public static partial class Harness
         Run(700);
         Check(!gun.Destroyed, "and they really do nothing (700 s)");
 
-        Start(c => SetF(c, "DryRun", true));
+        Start(c => { SetF(c, "DryRun", true); SetF(Sub(c, "HitRegistration"), "Enabled", false); });
         Check(Transparent, "cleanup on as a dry run at startup: transparent");
         gun = Dropped(V(0, -300, 0), ItemType.GunAK, ItemCategory.Firearm);
         Run(320);
@@ -1461,7 +1467,7 @@ public static partial class Harness
 
         Start(c => SetF(Sub(c, "ItemCleanup"), "Enabled", false));
         Check(!Transparent && Logged("body or item cleanup is on"), "body cleanup alone is enough to not be transparent");
-        Start(c => { SetF(Sub(c, "BodyCleanup"), "Enabled", false); SetF(Sub(c, "ItemCleanup"), "Categories", new List<string>()); SetF(Sub(c, "ItemCleanup"), "MergeAmmoWithin", 0f); });
+        Start(c => { SetF(Sub(c, "HitRegistration"), "Enabled", false); SetF(Sub(c, "BodyCleanup"), "Enabled", false); SetF(Sub(c, "ItemCleanup"), "Categories", new List<string>()); SetF(Sub(c, "ItemCleanup"), "MergeAmmoWithin", 0f); });
         Check(Transparent, "item cleanup with nothing to do (no categories, no merging): transparent");
     }
 
@@ -1578,7 +1584,7 @@ public static partial class Harness
         Human(V(0, 300, 0));
         Run(10);
         string st = Status();
-        Check(LastCommandOk && st.StartsWith("FeatherLab " + Version + " (not transparent: body or item cleanup is on)"), "featherlab: status");
+        Check(LastCommandOk && st.StartsWith("FeatherLab " + Version + " (not transparent: body or item cleanup is on and hit registration is on)"), "featherlab: status");
         Console.WriteLine(string.Join("\n", st.Split('\n').Select(l => "      > " + l).ToArray()));
         string r = Command(new FakeSender(), "featherlab", "sweep");
         Check(!LastCommandOk && r.Contains("Required permission: FacilityManagement"), "sweep without FacilityManagement: refused");
@@ -2290,26 +2296,6 @@ public static partial class Harness
         Check((int)GetF(Janitor, "PostponedFrames") == 0, "normal frames: nothing postponed");
     }
 
-    // ---- shot queue timeout, without Harmony ------------------------------------------------------------------
-    static void ShotNoHarmony()
-    {
-        Console.WriteLine("== shot queue timeout without Harmony");
-        Start(NoCleanup);
-        Check(Transparent, "transparent: the timeout cannot be applied");
-        Check(Logged("[WARN] [FeatherLab] shot_queue_timeout_seconds needs Harmony 2, and this server has not loaded it. Put 0Harmony.dll (Harmony 2) in LabAPI's dependencies folder"), "advice logged");
-        Check(Status().Contains("Shot queue timeout: not applied: Harmony is not installed."), "status says so");
-        Check(!AppDomain.CurrentDomain.GetAssemblies().Any(a => a.GetName().Name == "0Harmony"), "FeatherLab did not load any Harmony itself");
-
-        Start(c => { NoCleanup(c); SetF(c, "ShotQueueTimeoutSeconds", 0f); });
-        Check(Transparent && !Logged(HarmonyAdvice) && Status().Contains("Shot queue timeout: off (the game's 0.22 s)."), "0: no advice, the game's own timeout");
-        Start(c => SetF(c, "ShotQueueTimeoutSeconds", 0.1f));
-        Check(Logged("config.yml: shot_queue_timeout_seconds: 0.1 is outside 0.22 to 2.5; using 0.22.") && !Logged(HarmonyAdvice), "0.1: raised to 0.22, which is the game's own (nothing to apply)");
-        Start(c => SetF(c, "ShotQueueTimeoutSeconds", 9f));
-        Check(Logged("config.yml: shot_queue_timeout_seconds: 9 is outside 0.22 to 2.5; using 2.5."), "9: lowered to 2.5");
-        Start(c => SetF(c, "ShotQueueTimeoutSeconds", float.NaN));
-        Check(Logged("config.yml: shot_queue_timeout_seconds is not a number; keeping the game's own 0.22."), "NaN: the game's own");
-    }
-
     static void TransparencyAskedEarly()
     {
         Console.WriteLine("== transparency asked before the plugin is enabled");
@@ -2325,13 +2311,14 @@ public static partial class Harness
         DriverUpdate = Driver == null ? null : Driver.GetType().GetMethod("Update", All);
         Check(early && Plug.IsTransparent, "answered transparent before Enable, and keeps to it");
         Check(Logged("LabAPI was told FeatherLab is transparent before it was enabled, so they stay off until the next restart"), "warning about body and item cleanup");
+        Check(Logged("hit_registration changes gameplay and was off when the server started, so it stays off until the next restart"), "and about hit registration");
         StartRound();
         var ammo = Item(V(0, -300, 0), ItemType.Ammo9x19, ItemCategory.Ammo, true);
         Run(700);
         Check(!ammo.Destroyed, "item cleanup really stays off");
     }
 
-    // ---- shot queue timeout with Harmony (variant runs) -------------------------------------------------------
+    // ---- the game's shot queue, for the scenarios about late shots (Hits.cs) ----------------------------------------
     static Type HarmonyType { get { return Type.GetType("HarmonyLib.Harmony, 0Harmony", true); } }
     static System.Collections.IDictionary HarmonyState { get { return (System.Collections.IDictionary)HarmonyType.GetField("State").GetValue(null); } }
     static List<string> HarmonyCalls { get { return (List<string>)HarmonyType.GetField("Calls").GetValue(null); } }
@@ -2373,87 +2360,6 @@ public static partial class Harness
 
     static class Unsafe { public static ShotBacktrackData Shot; }
 
-    static void ShotHarmony()
-    {
-        Console.WriteLine("== shot queue timeout with Harmony 2 installed (fake 0Harmony " + HarmonyType.Assembly.GetName().Version + ", loaded from bytes like LabAPI does)");
-        var bound = T("ShotQueueTranspiler").GetMethod("Transpiler").GetParameters()[0].ParameterType.GetGenericArguments()[0];
-        Check(bound.Assembly == HarmonyType.Assembly, "FeatherLab's transpiler binds to the loaded Harmony whatever its version (compiled against 0.0.0.0)");
-        Start(NoCleanup);
-        MethodInfo data = TryDequeueOf(typeof(ShotBacktrackData)), request = TryDequeueOf(ShotRequestType);
-        Check(!Transparent, "the timeout is in effect: FeatherLab does not report itself as transparent");
-        Check(Logged("FeatherLab does not report itself as transparent: the shot queue timeout is in effect."), "startup line says why");
-        Check(TranspilersOn(data) == 1 && TranspilersOn(request) == 1, "both instantiations of FullAutoShotsQueue<T>.TryDequeue patched (ShotBacktrackData and AutomaticActionModule.ShotRequest)");
-        var changes = Changes(data);
-        Check(changes.Count == 1 && changes[0].EndsWith("ldc.r8 0.2199999988079071 -> ldc.r8 2.5"), "exactly one instruction changed: the 0.22 constant, now 2.5 (" + string.Join("; ", changes.ToArray()) + ")");
-        Check(Changes(request).Count == 1, "same in the ShotRequest queue");
-        Check(Logged("Shot queue timeout: queued shots of automatic weapons, shotguns and the particle disruptor now wait up to 2.5 s before the server drops them (the game: 0.22 s)."), "console line");
-        Check(Status().Contains("Shot queue timeout: 2.5 s (the game's is 0.22 s), in 2 shot queues."), "status");
-
-        var patched = (MethodInfo)GetF(StateOf(data), "Replacement");
-        int dropped;
-        bool orig = Dequeue(null, 1.0, out dropped);
-        Check(!orig && dropped == 1, "the game's own method: a shot that waited 1 s is dropped");
-        bool now = Dequeue(patched, 1.0, out dropped);
-        Check(now && dropped == 0, "the patched method (run as compiled): a shot that waited 1 s is accepted");
-        now = Dequeue(patched, 0.1, out dropped);
-        Check(now && dropped == 0, "a shot that waited 0.1 s: accepted as before");
-        now = Dequeue(patched, 3.0, out dropped);
-        Check(!now && dropped == 1, "a shot that waited 3 s: dropped (past 2.5 s)");
-
-        Reload(c => SetF(c, "ShotQueueTimeoutSeconds", 1f));
-        Check(TranspilersOn(data) == 1 && Changes(data)[0].EndsWith("-> ldc.r8 1") && Status().Contains("Shot queue timeout: 1 s"), "reloaded to 1: patched again with 1 s");
-        Reload(c => SetF(c, "ShotQueueTimeoutSeconds", 0f));
-        Check(TranspilersOn(data) == 0 && TranspilersOn(request) == 0 && Changes(data).Count == 0, "reloaded to 0: FeatherLab's patch removed (the method is the game's again)");
-        Check(Status().Contains("Shot queue timeout: off (the game's 0.22 s)."), "status");
-        Reload(c => SetF(c, "ShotQueueTimeoutSeconds", 2.5f));
-        Check(TranspilersOn(data) == 1, "back to 2.5: allowed, the server was flagged non-transparent at startup");
-        Plug.Disable();
-        Plug = null;
-        Check(TranspilersOn(data) == 0 && TranspilersOn(request) == 0, "plugin disabled: patch removed");
-        Check(!HarmonyCalls.Any(c => c.StartsWith("UnpatchAll")), "never UnpatchAll (other plugins' patches stay)");
-
-        Start(c => { NoCleanup(c); SetF(c, "ShotQueueTimeoutSeconds", 0f); });
-        Check(Transparent && TranspilersOn(data) == 0, "0 at startup: transparent, nothing patched");
-        Reload(c => { NoCleanup(c); SetF(c, "ShotQueueTimeoutSeconds", 2.5f); });
-        Check(TranspilersOn(data) == 0 && Logged("stays off until the next restart") && Status().Contains("not applied until the next restart"),
-            "turned on by a reload: not applied (the server was flagged transparent at startup)");
-
-        Start(c => SetF(c, "ShotQueueTimeoutSeconds", 0f));
-        Check(!Transparent, "body and item cleanup at startup (the default): not transparent");
-        Reload(c => SetF(c, "ShotQueueTimeoutSeconds", 2.5f));
-        Check(TranspilersOn(data) == 1, "then the timeout can be turned on by a reload");
-
-        if (Plug != null) { Plug.Disable(); Plug = null; }
-        ResetWorld(); ResetFeatherLabStatics(); BuildMap();
-        Plug = (Plugin)Activator.CreateInstance(T("FeatherLabPlugin"));
-        SetFile(NewConfig());
-        Plug.LoadConfigs();
-        bool early = Plug.IsTransparent;
-        Plug.Enable();
-        Check(early && Plug.IsTransparent && TranspilersOn(data) == 0 && Logged("stays off until the next restart"),
-            "LabAPI asked before Enable: transparent, so the timeout is not applied (with a warning)");
-        Plug.Disable();
-        Plug = null;
-    }
-
-    static void ShotHarmonyDebug()
-    {
-        Console.WriteLine("== shot queue timeout: the game's code is not as expected (queue compiled without optimizations)");
-        Start(NoCleanup);
-        MethodInfo data = TryDequeueOf(typeof(ShotBacktrackData));
-        Check(TranspilersOn(data) == 0 && TranspilersOn(TryDequeueOf(ShotRequestType)) == 0, "nothing patched: FeatherLab took its patch off again");
-        Check(Logged("the game's code is not as expected (0 shot age checks instead of 1)"), "warning says why");
-        Check(Transparent && Logged("Shots keep the game's 0.22 s timeout."), "transparent (nothing in effect); shots keep the game's timeout");
-        string st = Status();
-        Check(st.Contains("Shot queue timeout: not applied: FullAutoShotsQueue<") && st.Contains(">.TryDequeue: the game's code is not as expected (0 shot age checks instead of 1)"), "status");
-        int dropped;
-        var replacement = (MethodInfo)GetF(StateOf(data), "Replacement");
-        bool ok = Dequeue(replacement, 1.0, out dropped);
-        Check(!ok && dropped == 1, "the method still behaves as the game's (a shot that waited 1 s is dropped)");
-        Reload(c => SetF(c, "ShotQueueTimeoutSeconds", 1f));
-        Check(TranspilersOn(data) == 0 && Logged("The shot queue timeout cannot be applied on this server"), "a reload does not retry against the server's transparent flag; it says why");
-    }
-
     static void LoadUnity()
     {
         foreach (string name in new[] { "UnityEngine.UIModule", "Unity.RenderPipelines.Core.Runtime" }) Assembly.Load(name);
@@ -2470,22 +2376,24 @@ public static partial class Harness
         SetF(T("Clock"), "Source", (Func<long>)(() => Now));
         SetF(T("Clock"), "Frequency", Freq);
         SetF(T("Monitor"), "GcCount", (Func<int>)(() => FakeGcs));
+        LabApi.Loader.ConfigurationLoader.FakeConfigs = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(args[0])), "configs");
+        if (Directory.Exists(LogFolder)) Directory.Delete(LogFolder, true);
         RememberStatics();
         Logger.Echo = args.Contains("-v");
-        // One scenario by its method's name, while working on it: -only AnimationRateTest
+        // Some scenarios by their methods' names, while working on them: -only AnimationRateTest,PlayersTest
         int only = Array.IndexOf(args, "-only");
         if (args.Contains("-updates") || only >= 0)
         {
             LoopAtStart = only < 0 ? (Action)null : BuildLoop;
             if (only < 0) UpdatesOnly();
-            else typeof(Harness).GetMethod(args[only + 1], All).Invoke(null, null);
+            else foreach (string name in args[only + 1].Split(',')) typeof(Harness).GetMethod(name, All).Invoke(null, null);
             Console.WriteLine(Failures == 0 ? "== all " + Checks + " checks passed" : "== " + Failures + " of " + Checks + " checks FAILED");
             return Failures == 0 ? 0 : 1;
         }
         if (Variant == "no079") { VariantNo079(); StaticToysNoSmoothing(); CleanupVariant(); OtherCode(); }
         else if (Variant == "notimesample") { VariantNoTimeSample(); OtherMirrorTest(); OneEffectChanged(); }
-        else if (Variant == "harmony") { ShotHarmony(); ObjectUpdatesTest(); PatchedByOthers(); }
-        else if (Variant == "harmonydebug") ShotHarmonyDebug();
+        else if (Variant == "harmony") { HitsHarmony(); ObjectUpdatesTest(); PatchedByOthers(); }
+        else if (Variant == "harmonydebug") HitsHarmonyDebug();
 #if GUESTS
         else if (Variant == "guests") GuestsTest();
 #endif
@@ -2520,8 +2428,9 @@ public static partial class Harness
             ToyLightsTest();
             StaticToysTest();
             MonitorMore();
-            ShotNoHarmony();
+            HitsNoHarmony();
             TransparencyAskedEarly();
+            DataLogTest();
             UpdatesOnly();
         }
         Console.WriteLine(Failures == 0 ? "== all " + Checks + " checks passed" : "== " + Failures + " of " + Checks + " checks FAILED");

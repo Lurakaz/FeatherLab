@@ -373,22 +373,105 @@ below. How:
   game's own rule back, shows every item it hid, and says why in the console. Disabling FeatherLab or setting the option to
   `false` does the same.
 
-## Shot queue timeout
+## Hit registration
 
-The server queues the shots of automatic weapons, shotguns and the particle disruptor and works through them at the
-weapon's fire rate. A shot that waited in that queue for more than 0.22 seconds is dropped. When a player's packets
-arrive in a burst (a connection hiccup), the last shots of the burst wait longer than that, and are lost even though the
-player hit. `shot_queue_timeout_seconds` (default 2.5) raises that limit: a transpiler replaces the 0.22
-constant in `FullAutoShotsQueue<T>.TryDequeue`, in both versions the game has. It only patches if it finds exactly one
-such comparison. Otherwise it changes nothing and says why.
+`hit_registration` (needs Harmony, **changes gameplay**). A shot that was on an enemy on the shooter's screen hits that enemy on the
+server.
 
-- **It needs Harmony 2.** LabAPI does not include it. Put `0Harmony.dll` (Harmony 2, the net48 build from the
-  Lib.Harmony package or Harmony's releases) in `.../LabAPI/dependencies/global/` and restart: LabAPI loads that folder
-  before any plugin. CedMod and EXILED bring Harmony with them, but for this part it has to be there before FeatherLab starts,
-  so the dependencies folder is the reliable place. Without Harmony, FeatherLab writes one line of advice at startup and shots
-  keep the game's 0.22 s.
-- **It changes gameplay** (more shots count), so while it is in effect FeatherLab does not report itself as transparent, and
-  the server is not flagged as transparently modded. Set it to `0` to keep the game's own timeout and stay transparent.
+**Why a good shot misses.** What a player sees of the others is a little old: half his ping, and another tenth of a second or so, because his game
+closes the gap to a moving player's new place smoothly. When he fires, his game tells the server where he stood and looked, and where it drew
+the enemy. The server puts both back there and lets the bullet fly (`ShotBacktrackData.ProcessShot`, `FpcBacktracker`). That is the most
+important part of it, but not all:
+
+- **How the enemy stood.** He goes back to his old place, but in the pose he has now: turned another way, his head up, arms and legs
+  elsewhere. On a good connection this is behind most of the misses.
+- **How far the game remembers.** It holds the enemy within the places he had in the last 320 to 400 ms, and the shooter within 80 ms. When
+  messages were held up, or with a very high ping, the truth lies outside of that, and the bullet starts or ends up to half a meter off.
+- **Everybody else** stays where he is now. A friend who has just run into the line of fire stops a bullet he was not in the way of.
+- **Invisible objects.** The game's bullets stop at some that are not there for anybody to see, as in SCP-106's room.
+- **Late shots.** The server works through the shots of automatic weapons, shotguns and the particle disruptor at the weapon's fire rate, and
+  drops one that has waited for more than 0.22 seconds. When a player's messages arrive in a burst, that is the end of the burst.
+
+**What FeatherLab does:**
+
+1. It remembers the last four seconds of every player: where he was, what his own game reported, where the others' games drew him (it
+   follows the game's own rule for that), and, while somebody with a gun is within 150 m, how his body stood, 30 times a second.
+2. Shooter and enemy are put where the shooter's game had them, also when the game's memory is too short for it: the shooter only on the
+   way his own game reported, never through a wall, and never further back than half a second.
+3. A bullet that missed the enemy gets a second look: the same bullet, against everybody as he stood on the shooter's screen, and where
+   he was then. What it meets there, it hits. A hit on the body that was a headshot on the shooter's screen counts as a headshot.
+4. Every game moves a walking player's arms and legs in its own time, so nobody can know exactly how they stood. A bullet counts if
+   it meets them in at least a third of the poses of that stride.
+5. Late shots may wait for `late_shots_ms` (500).
+
+It does not touch damage, spread, range or fire rate, never lets a bullet through a wall, a closed door or a window, and never takes a hit away
+from the enemy it was aimed at. Dummies have no screen: their shots are the game's alone.
+
+**The limit.** Looking back is a favor to the shooter, and the one who is hit pays for it: he has long been behind a wall on his own screen. The
+game looks back as far as it can for everybody, and never asks about walls. So the longer the shooter's messages take, the longer nobody is safe
+from him. FeatherLab has a limit that does not depend on anybody's ping (`behind_cover_ms`, 200):
+
+- **Cover.** An enemy is only hit where the shooter saw him if the server had him there within the last 0.2 seconds, or if any part of
+  him could be seen from the shooter's eyes at some moment since then. Otherwise he stays where he is, and the bullet meets his cover. Late shots
+  and bullets meant for somebody else are no exception.
+- **Corners.** A shooter whose connection stutters has stepped out on his own screen while everybody else still sees him behind the
+  corner. He only shoots from outside if he could see his enemy from where the game would put him too, or if the server had him there within the
+  last 0.2 seconds.
+- In the open there is no such limit: there it makes no difference to the one who is hit.
+
+Up to a ping of about 120 ms this takes nothing away from the shooter. With a higher one he has to hit his enemy before he is in cover.
+
+**In numbers.** From a simulated shooting range (`tests/hits`): the shot code is the game's own, copied out of the 15.0 server, bodies have the
+hit boxes of the game's NTF model, and connections have a ping, jitter and lag spikes. About 5,300 shots per row, at 60 ms of ping if nothing else is said. It is not a real
+server with real players; that has yet to be seen.
+
+| Shots that were on the enemy on the shooter's screen, and count | The game | FeatherLab |
+|---|---|---|
+| Both stand and look around | 96.7% | 98.8% |
+| The enemy strafes | 93.0% | 98.7% |
+| The enemy sprints about | 92.3% | 98.6% |
+| The shooter strafes | 96.0% | 99.0% |
+| Both strafe | 92.2% | 98.7% |
+| ... on Wi-Fi (jitter of 8 ms) | 90.8% | 98.6% |
+| ... with short stalls (40 to 120 ms, every 2 s) | 88.4% | 98.6% |
+| ... with long stalls (150 to 350 ms, every 4 s) | 79.2% | 98.0% |
+| ... with a ping of 150 ms | 90.6% | 98.3% |
+| ... with a ping of 280 ms | 67.1% | 98.4% |
+| Crowd: two friends, two more enemies | 85.8% | 98.6% |
+| Slow server (30 TPS) | 90.3% | 98.6% |
+| An invisible object in between | 0% | 97.7% |
+| Both strafe and jump | 91.8% | 98.7% |
+| Real spread (1.5 degrees) | 91.7% | 98.7% |
+| Shotgun pellets | 88.8% | 97.7% |
+
+Shots that passed the enemy by less than 3 cm count more often than in the game (38 instead of 20 of 100), because clothes and gear stick out of the
+hit boxes by that much, those between 3 and 6 cm a little more often (8 instead of 4), and those further away as in the game.
+
+An enemy runs from cover to cover, and the shooter fires at what he sees:
+
+| Ping | Hits after he was out of sight, at most: the game | FeatherLab | Shots on him that count: the game | FeatherLab |
+|---|---|---|---|---|
+| 20 ms | 103 ms | 103 ms | 97% | 99% |
+| 80 ms | 152 ms | 154 ms | 97% | 100% |
+| 120 ms | 189 ms | 189 ms | 98% | 100% |
+| 160 ms | 235 ms | 218 ms | 97% | 91% |
+| 200 ms | 334 ms | 193 ms | 97% | 86% |
+| 280 ms | 362 ms | 182 ms | 63% | 71% |
+| Lag spikes, any ping | 338 to 461 ms | 204 to 217 ms | 33 to 95% | 56 to 94% |
+
+A shooter steps out from behind a corner. How long the enemy had him in sight before half of the hits had come was 0.39 seconds, in the game and with
+FeatherLab, at every ping from 20 to 280 ms: a high ping makes no better surprise. No hit came before the server had the shooter in the enemy's
+sight; with lag spikes 1 of 100 did, in both. What is different with lag spikes: 3 or 4 of 100 hits come up to 0.16 seconds after the shooter
+has gone back behind his corner. They were fired before that and arrived late, and the game would have lost them.
+
+**With other plugins.** Plugins that look at finished shots, EXILED's events about shots and CedMod see the final result. If a plugin changes how
+a shot is worked out, hit registration stays off, and the console names the plugin. `HitLab.dll` is what this part was before it came into FeatherLab:
+remove it. `HitregFix.dll` gives every shot that missed another try with a thicker bullet, on top of this one that only adds shots that were beside
+the enemy: remove it too.
+
+**It needs Harmony 2.** LabAPI does not include it. Put `0Harmony.dll` (Harmony 2, the net48 build from the Lib.Harmony package) in
+`.../LabAPI/dependencies/global/` and restart. CedMod and EXILED bring it with them; then hit registration starts as soon as they are
+loaded. Without it FeatherLab writes one line of advice at startup, and the game judges shots by itself.
 
 ## Monitor, and FeatherLab's own work
 
@@ -407,14 +490,41 @@ merges at most 5 objects. In frames where the server is already behind (the last
 frame time), it postpones that work, for at most 30 frames in a row. For the static toys it looks at no more than 1,000
 toys (and about half a millisecond) per frame. To hide items it looks at no more than 200 items (and about half a
 millisecond) and asks Mirror for at most 60 rebuilds per frame; a player who just moved 5 m is checked at once. For the doors
-it looks at the parts of no more than 10 per frame, until they rest. Its own time per frame is shown in the status and in the round report.
+it looks at the parts of no more than 10 per frame, until they rest. Hit registration takes about 0.03 ms per frame with 40 players. FeatherLab's own time
+per frame is shown in the status and in the round report.
+
+If something replaces Unity's frame while the server runs, and FeatherLab's marks with it, they are put back within two seconds.
+
+## Data log
+
+`data_log` (on by default) writes a text file per server start into `LabAPI/configs/<port>/FeatherLab/logs/`. It is there so that somebody else can look at
+how a server ran: send it together with the server's own log of the same time. `featherlab log` says where it is.
+
+**What is never in it:** names, SteamIDs, IP addresses, and any text of the game's or another plugin's messages. An error is written as its kind and the
+method it came from. **What it costs:** next to nothing. The lines are put together in memory, and another thread writes them every 15 seconds.
+A file is at most 1 MB, and the newest 15 stay.
+
+Every line begins with the time and what it is about. Times are in milliseconds and lengths in centimeters, if nothing else is said; `a/b` is how often, and how
+much on average.
+
+| Line | What it says |
+|---|---|
+| `start`, `machine`, `plugins`, `settings` | Versions, processor and memory, the plugins that are loaded, and FeatherLab's settings (again after a change). |
+| `minute` | Once a minute while players are on: `players`, `tps` and `low` (the slowest second), `busy` (ms of work per frame) and its `parts` (receiving / physics / scripts / animation and sending / the end of the frame), `slowest` frame, frames `over50` ms, garbage collections (`gc`), `heap` (MB), network `receive` and `send`, `objects`, `items` (and `moving` ones), `bodies`, `toys`, FeatherLab's `own` ms per frame, the server's processor `cores` and `memory` (MB), `ping` (lowest / middle / nine of ten below / highest), `shots` and `hits`. |
+| `slow` | A frame of 100 ms or more: how long and where the time went, and what happened in it (players who `joined` or `left`, new `roles`, spawn `waves`, `explosions`). At most one every two seconds; `before` counts the others. |
+| `error`, `errors` | An error that is new (once a minute), and all of a round at its end: how often, its kind, its method. |
+| `round started`, `round over` | The figures of the whole round. |
+| `shots` | At the end of a round, for the players with about the same `ping`: `shots`, `bullets`, `hits`; bullets the `game` counted by itself, and those it had missed because of the `body`, the `limbs`, `others` in the way or an `invisible` object; `heads` that were body hits; `late` shots; shots that did not count because of cover (`covered`) or that kept the game's place because of a corner (`corners`); how often `shooter` and `target` were put elsewhere, and how far; `hidden`: hits on somebody out of sight, for how long on average and at most; `picture`: how well the moment of the shooter's picture was found (how often / later than the ping says / spread / centimeters off). |
+| `shot` | Single shots, at most ten a minute: mostly those FeatherLab made a difference to. `ping`, `age` (how long it waited), `seen` (how old the picture was), `distance` (meters), `hit`, and what was corrected. |
+| `mark` | What an admin wrote with `featherlab mark <text>`. |
+| `\| ...` | What `featherlab` says, at the end of a round, once in six hours. |
 
 ## Ideas considered and not used
 
 - **Running the game's code on more threads**: Unity only lets the main thread use its objects, and nearly everything the server
   does uses them: moving players, physics, doors, items, networking. FeatherLab's own calculations could move, but they are only a
   few percent of a frame, and handing them over and back would cost most of what that saves.
-- **Patching more of the game's hot paths** (hit registration backtracking, Mirror's writer rentals, inventory observer
+- **Making more of the game's hot paths faster** (the way back in time for a shot, Mirror's writer rentals, inventory observer
   snapshots, calculation buffers): these take micro- or nanoseconds. Making a function twice as fast that runs for a few
   microseconds per frame saves nothing anyone can measure, and a mistake there breaks hits, networking or inventories
   for everyone. FeatherLab takes over only the two loops whose cost grows with the number of players and objects.
@@ -426,6 +536,9 @@ it looks at the parts of no more than 10 per frame, until they rest. Its own tim
   when it is set back, so a mistake would leave players without animation.
 - **Pausing the animation of players behind walls**: looking for walls between all of them costs more than it saves, and whoever
   steps around a corner must have the right pose at once.
+- **SCPs' strikes** (SCP-939, SCP-049-2, SCP-3114): the server looks back in time for them too, and their reach is far larger than what it gets
+  wrong. In the simulation 92 to 100% of those that touched somebody on the SCP's screen counted, and 84 to 98% with lag spikes. Most of what is missing
+  the SCP's own game never reports, so the server cannot know.
 - **Players' physics on the server**: on the busiest test server the main thread waited 2.7 ms per frame for Unity's physics
   engine, most likely while it sorted the 900 or so hit boxes of 40 moving players. The game needs every one of them for hits
   and doors, and there is no switch that makes this cheaper without changing them.
@@ -477,4 +590,6 @@ The figures here are examples; yours are your server's.
   What each of the three ways did for the main thread's frame.
 - `Looks on the server: 412 bones of 30 player models no longer copied for looks.`
 - `  Also off: 262 screens and 88 turning parts on the map, 14 gun skins, 155 screen effects.`
+- `Hit registration: FeatherLab's. This round: 1204 shots, 412 of them hit; 37 bullets the game would have missed (the body stood differently 30, another player had moved 7); 4 body hits were headshots.`
+- `  Cover: 18 hits on somebody who had just gone out of sight, 90 ms before on average; 6 shots not counted because that was longer ago than 200 ms.`
 - `Round report (14 min 32 s, up to 38 players): 59.7 TPS average, slowest second 48.0 TPS, slowest frame 182 ms, ...`

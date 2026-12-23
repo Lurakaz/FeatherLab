@@ -38,6 +38,9 @@ namespace HarmonyLib
     {
         public MethodInfo method;
 
+        /// <summary>-1: as every other patch (400).</summary>
+        public int priority = -1;
+
         public HarmonyMethod(MethodInfo method)
         {
             this.method = method;
@@ -54,12 +57,21 @@ namespace HarmonyLib
 
     public sealed class FakePatchState
     {
+        /// <summary>Postfixes and finalizers, and prefixes with a priority: kept, but never run here.</summary>
+        public List<FakePatch> Others = new List<FakePatch>();
         public List<KeyValuePair<string, MethodInfo>> Prefixes = new List<KeyValuePair<string, MethodInfo>>();
         public Dictionary<MethodInfo, string> TranspilerOwners = new Dictionary<MethodInfo, string>();
         public List<MethodInfo> Transpilers = new List<MethodInfo>();
         public List<CodeInstruction> Original;
         public List<CodeInstruction> Result;
         public DynamicMethod Replacement;
+    }
+
+    public sealed class FakePatch
+    {
+        public string Owner, Kind;
+        public MethodInfo Method;
+        public int Priority;
     }
 
     public class Harmony
@@ -79,9 +91,16 @@ namespace HarmonyLib
         public MethodInfo Patch(MethodBase original, HarmonyMethod prefix = null, HarmonyMethod postfix = null, HarmonyMethod transpiler = null, HarmonyMethod finalizer = null)
         {
             Calls.Add("Patch " + Name(original));
-            if (postfix != null || finalizer != null) throw new NotSupportedException("fake Harmony: prefixes and transpilers only");
             FakePatchState old;
             State.TryGetValue(original, out old);
+            HarmonyMethod other = postfix ?? finalizer ?? (prefix != null && prefix.priority >= 0 ? prefix : null);
+            if (other != null)
+            {
+                if (transpiler != null || prefix != null && other != prefix || postfix != null && finalizer != null) throw new NotSupportedException("fake Harmony: one patch at a time");
+                if (old == null) State[original] = old = new FakePatchState();
+                old.Others.Add(new FakePatch { Owner = Id, Kind = postfix != null ? "postfix" : finalizer != null ? "finalizer" : "prefix", Method = other.method, Priority = other.priority });
+                return null;
+            }
             if (prefix != null)
             {
                 if (transpiler != null) throw new NotSupportedException("fake Harmony: one patch at a time");
@@ -103,13 +122,14 @@ namespace HarmonyLib
             if (old == null) return;
             st.Prefixes = old.Prefixes;
             st.TranspilerOwners = old.TranspilerOwners;
+            st.Others = old.Others;
         }
 
         public static Patches GetPatchInfo(MethodBase method)
         {
             FakePatchState st;
             if (!State.TryGetValue(method, out st)) return null;
-            return new Patches(st.Prefixes.Select(p => p.Key).Concat(st.Transpilers.Select(t => st.TranspilerOwners[t])).Distinct().ToList());
+            return new Patches(st.Prefixes.Select(p => p.Key).Concat(st.Others.Select(p => p.Owner)).Concat(st.Transpilers.Select(t => st.TranspilerOwners[t])).Distinct().ToList());
         }
 
         /// <summary>Harness: runs a static method as a patched one runs: the prefixes first (parameters by their number, as "__0"), the
@@ -131,7 +151,7 @@ namespace HarmonyLib
             Calls.Add("Unpatch " + Name(original));
             FakePatchState old;
             State.TryGetValue(original, out old);
-            if (old != null && old.Prefixes.RemoveAll(p => p.Value == patch) > 0) return;
+            if (old != null && old.Prefixes.RemoveAll(p => p.Value == patch) + old.Others.RemoveAll(p => p.Method == patch) > 0) return;
             var list = old == null ? new List<MethodInfo>() : new List<MethodInfo>(old.Transpilers);
             list.Remove(patch);
             // As Harmony: unpatching patches the method again with the remaining patches.

@@ -802,7 +802,7 @@ public static partial class Harness
         GoesOn();
         Check(PlayersAtRest == 0 && Animated(c, d) && LoggedCount("player animation failed: System.InvalidOperationException: fake zone failure") == 1, "something throws once: everybody is animated again at once");
         Run(18);
-        Check(PlayersAtRest == 2 && LoggedCount("[WARN]") == 1 + (HasHarmony ? 0 : 2), "and FeatherLab tries again ten seconds later: they rest");
+        Check(PlayersAtRest == 2 && LoggedCount("[WARN]") == 1 + (HasHarmony ? 0 : 1), "and FeatherLab tries again ten seconds later: they rest");
         c.Hub.FakeThrowZone = true;
         Run(30);
         c.Hub.FakeThrowZone = false;

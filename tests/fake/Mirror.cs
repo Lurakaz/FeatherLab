@@ -196,6 +196,8 @@ namespace Mirror
     {
         public readonly int connectionId;
         public bool isReady;
+        /// <summary>Mirror: Time.time when the last message of this player came in.</summary>
+        public float lastMessageTime;
         protected NetworkConnection(int id) { connectionId = id; }
 
         /// <summary>Harness: everything sent to this player, as "type: bytes".</summary>
@@ -218,6 +220,8 @@ namespace Mirror
         /// <summary>What this player's game holds (Mirror: observing).</summary>
         public readonly HashSet<NetworkIdentity> observing = new HashSet<NetworkIdentity>();
         public int SpawnMessages, HideMessages, DuplicateSpawns;
+        public double FakeRtt = 0.05;
+        public double rtt { get { return FakeRtt; } }
         public NetworkConnectionToClient(int id) : base(id) { }
 
         // Mirror: AddToObserving -> ShowForConnection -> spawn message (also when the game already holds the object).

@@ -14,6 +14,7 @@ using Exiled.API.Features.Roles;
 using Interactables.Interobjects.DoorUtils;
 using InventorySystem.Items.Firearms;
 using InventorySystem.Items.Firearms.Modules;
+using InventorySystem.Items.Firearms.Modules.Misc;
 using InventorySystem.Items.MicroHID;
 using InventorySystem.Items.MicroHID.Modules;
 using InventorySystem.Items.Usables.Scp1344;
@@ -444,10 +445,24 @@ public static partial class Harness
         Start(NoCleanup, false);
         Check(UpdatesOn && ObjectsOn, "without other plugins: player and object updates are on");
         Check(!HasOurs(WriteAll) && OwnersOf(BroadcastMethod).SequenceEqual(new[] { "featherlab.objects" }), "nothing is patched for the player updates; the object updates have their prefix");
-        Check((double)GetF(T("ShotQueue"), "Applied") == 2.5, "and the shot queue timeout is in effect");
         Check(NoWarnings(), "no warning");
         Plug.Disable(); Plug = null;
         Check(OwnersOf(BroadcastMethod).Length == 0, "plugin disabled: no patch left");
+
+        var shots = new MethodBase[] { typeof(InventorySystem.Items.Firearms.Modules.HitscanHitregModuleBase).GetMethod("ServerAppendPrescan", All), typeof(MovementTracer).GetMethod("GenerateBounds"), typeof(ShotBacktrackData).GetMethod("ProcessShot") };
+        LoopAtStart = BuildLoop;
+        Hits = true;
+        Start(OnlyHits, false);
+        Check((double)GetF(T("ShotQueue"), "Applied") == 0.5 && shots.All(m => OwnersOf(m).SequenceEqual(new[] { "featherlab.hits" })), "hit registration: its patches are in, and late shots wait half a second");
+        Check(NoWarnings(), "no warning");
+        NewPlayer(Kind.Host); NewPlayer(Kind.Spectator);
+        for (int i = 0; i < 6; i++) Place(NewPlayer(i == 0 ? Kind.Scp : Kind.Human), V(i * 3, 0, 0));
+        Run(5);
+        Check(((System.Collections.ICollection)GetF(T("Hits.Tracks"), "All")).Count == 6 && NoWarnings(), "it remembers the players (" + ((System.Collections.ICollection)GetF(T("Hits.Tracks"), "All")).Count + ")" + string.Join("", Logger.Lines.Where(l => l.Contains("[WARN]")).ToArray()));
+        Plug.Disable(); Plug = null;
+        Check((double)GetF(T("ShotQueue"), "Applied") == 0 && shots.All(m => OwnersOf(m).Length == 0), "plugin disabled: no patch left");
+        Hits = false;
+        LoopAtStart = null;
     }
 
     static void CedModSame()

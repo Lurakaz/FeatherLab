@@ -56,7 +56,8 @@ static class Graft
             TypeDefinition rt = rm.GetTypes().FirstOrDefault(x => x.FullName == p[1]), ft = _module.GetTypes().FirstOrDefault(x => x.FullName == p[1]);
             if (rt == null || ft == null) { Missing.Add((rt == null ? "the game has no type " : "no stand-in for type ") + p[1]); continue; }
             int here = 0;
-            foreach (MethodDefinition fm in ft.Methods.Where(x => x.Name == p[2]).ToList())
+            // Not the stand-ins' own overloads for the tests (their arguments have types that begin with "Fake").
+            foreach (MethodDefinition fm in ft.Methods.Where(x => x.Name == p[2] && !x.IsAbstract && !x.Parameters.Any(q => q.ParameterType.Name.StartsWith("Fake", StringComparison.Ordinal))).ToList())
             {
                 MethodDefinition source = rt.Methods.FirstOrDefault(x => x.Name == p[2] && Signature(x) == Signature(fm));
                 if (source == null) { Missing.Add("the game has no " + p[1] + "::" + Signature(fm)); continue; }

@@ -8,8 +8,10 @@ namespace UnityEngine
 {
     public enum QueryTriggerInteraction { UseGlobal, Ignore, Collide }
 
-    public class Collider : Component { }
-    public class CapsuleCollider : Collider { }
+    public class Collider : Component { public bool enabled = true; }
+    public class CapsuleCollider : Collider { public Vector3 center; public float radius = 0.1f, height = 0.4f; }
+    public class BoxCollider : Collider { public Vector3 center, size = new Vector3(0.2f, 0.2f, 0.2f); }
+    public class SphereCollider : Collider { public Vector3 center; public float radius = 0.1f; }
 
     public class Rigidbody : Component
     {

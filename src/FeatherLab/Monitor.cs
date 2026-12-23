@@ -65,6 +65,9 @@ namespace FeatherLab
         public readonly SlowFrame Slowest = new SlowFrame();
         public double LowestSecondTps = double.PositiveInfinity;
         public int Hitches;
+
+        /// <summary>Frames of 50 ms and more: three in a row at 60 TPS, what players begin to notice.</summary>
+        public int Over50;
         public int MaxPlayers;
         public double MirrorSumMs;
         public int MirrorSamples;
@@ -102,6 +105,7 @@ namespace FeatherLab
             Slowest.Clear();
             LowestSecondTps = double.PositiveInfinity;
             Hitches = 0;
+            Over50 = 0;
             MaxPlayers = 0;
             MirrorSumMs = 0;
             MirrorSamples = 0;
@@ -169,6 +173,9 @@ namespace FeatherLab
 
         public readonly PerfFigures Round = new PerfFigures();
         private readonly PerfFigures _interval = new PerfFigures();
+
+        /// <summary>Since the data log's last line.</summary>
+        public readonly PerfFigures Minute = new PerfFigures();
         private bool _roundActive;
         private bool _roundOverSeen;
 
@@ -278,12 +285,14 @@ namespace FeatherLab
             {
                 Count(Round, newGcs);
                 Count(_interval, newGcs);
+                Count(Minute, newGcs);
                 if (s.HitchMs > 0 && dtMs >= s.HitchMs) Hitch(t);
             }
             else
             {
                 _secClean = false;
             }
+            DataLog.Frame(_frame, LastPlayers > 0, t);
             _secFrames++;
             _secGcs += newGcs;
             if (dtMs > _secWorst.Ms) _secWorst.Set(_frame);
@@ -311,6 +320,7 @@ namespace FeatherLab
             f.Frames++;
             f.Seconds += _frame.Ms / 1000.0;
             if (_frame.Ms > f.Slowest.Ms) f.Slowest.Set(_frame);
+            if (_frame.Ms >= 50) f.Over50++;
             f.Gcs += gcs;
         }
 
@@ -327,6 +337,7 @@ namespace FeatherLab
                 if (_ringCount < _ringTps.Length) _ringCount++;
                 if (tps < Round.LowestSecondTps) Round.LowestSecondTps = tps;
                 if (tps < _interval.LowestSecondTps) _interval.LowestSecondTps = tps;
+                if (tps < Minute.LowestSecondTps) Minute.LowestSecondTps = tps;
             }
             _ringGcs[_gcRingNext] = _secGcs;
             _gcRingNext = (_gcRingNext + 1) % _ringGcs.Length;
@@ -369,6 +380,7 @@ namespace FeatherLab
             {
                 Sample(Round);
                 Sample(_interval);
+                Sample(Minute);
                 if (s.SummaryMinutes > 0 && t - _interval.Start >= s.SummaryMinutes * 60.0)
                 {
                     Log.Info("Last " + Fmt.Duration(t - _interval.Start) + ": " + _interval.Describe(s.HitchMs, _target) + "; " +

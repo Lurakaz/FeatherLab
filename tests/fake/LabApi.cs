@@ -150,12 +150,16 @@ namespace LabApi.Events.Handlers
 #if SL15
         public static LabEvent WaitingForPlayers, RoundRestarted, RoundStarted;
         public static LabEvent<PickupCreatedEventArgs> PickupCreated;
+        public static LabEvent<WaveRespawnedEventArgs> WaveRespawned;
+        public static LabEvent<ProjectileExplodedEventArgs> ProjectileExploded;
         static int Count(LabEvent e) { return e == null ? 0 : e.FakeCount; }
         internal static void Raise(LabEvent e) { if (e != null) e.Invoke(); }
         internal static void Raise<T>(LabEvent<T> e, T args) where T : EventArgs { if (e != null) e.Invoke(args); }
 #else
         public static event LabEventHandler WaitingForPlayers, RoundRestarted, RoundStarted;
         public static event LabEventHandler<PickupCreatedEventArgs> PickupCreated;
+        public static event LabEventHandler<WaveRespawnedEventArgs> WaveRespawned;
+        public static event LabEventHandler<ProjectileExplodedEventArgs> ProjectileExploded;
         static int Count(Delegate e) { return e == null ? 0 : e.GetInvocationList().Length; }
         internal static void Raise(LabEventHandler e) { if (e != null) e(); }
         // As LabAPI: a handler that throws is caught and logged by LabAPI's event invoker.
@@ -177,6 +181,10 @@ namespace LabApi.Events.Handlers
         public static void RaiseRoundStarted() { Raise(RoundStarted); }
         // As LabAPI: raised for every pickup when the game starts it (ItemPickupBase.OnPickupAdded).
         public static void RaisePickupCreated(LabApi.Features.Wrappers.Pickup p) { Raise(PickupCreated, new PickupCreatedEventArgs(p)); }
+        public static void RaiseWaveRespawned() { Raise(WaveRespawned, new WaveRespawnedEventArgs()); }
+        public static void RaiseProjectileExploded() { Raise(ProjectileExploded, new ProjectileExplodedEventArgs()); }
+        /// <summary>Harness: what only the data log listens to.</summary>
+        public static int LogSubscribers { get { return Count(WaveRespawned) + Count(ProjectileExploded); } }
         public static int Subscribers { get { return Count(WaitingForPlayers) + Count(RoundRestarted) + Count(RoundStarted) + Count(PickupCreated); } }
     }
 
@@ -186,6 +194,8 @@ namespace LabApi.Events.Handlers
         public static LabEvent<PlayerDeathEventArgs> Death;
         public static LabEvent<PlayerDroppedAmmoEventArgs> DroppedAmmo;
         public static LabEvent<PlayerJoinedEventArgs> Joined;
+        public static LabEvent<PlayerLeftEventArgs> Left;
+        public static LabEvent<PlayerChangedRoleEventArgs> ChangedRole;
         public static LabEvent<PlayerValidatedVisibilityEventArgs> ValidatedVisibility;
         public static LabEvent<PlayerHurtEventArgs> Hurt;
         public static LabEvent<PlayerReceivingVoiceMessageEventArgs> ReceivingVoiceMessage;
@@ -194,6 +204,8 @@ namespace LabApi.Events.Handlers
         public static event LabEventHandler<PlayerDeathEventArgs> Death;
         public static event LabEventHandler<PlayerDroppedAmmoEventArgs> DroppedAmmo;
         public static event LabEventHandler<PlayerJoinedEventArgs> Joined;
+        public static event LabEventHandler<PlayerLeftEventArgs> Left;
+        public static event LabEventHandler<PlayerChangedRoleEventArgs> ChangedRole;
         public static event LabEventHandler<PlayerValidatedVisibilityEventArgs> ValidatedVisibility;
         public static event LabEventHandler<PlayerHurtEventArgs> Hurt;
         public static event LabEventHandler<PlayerReceivingVoiceMessageEventArgs> ReceivingVoiceMessage;
@@ -202,6 +214,9 @@ namespace LabApi.Events.Handlers
         public static void RaiseDeath(PlayerDeathEventArgs ev) { ServerEvents.Raise(Death, ev); }
         public static void RaiseDroppedAmmo(PlayerDroppedAmmoEventArgs ev) { ServerEvents.Raise(DroppedAmmo, ev); }
         public static void RaiseJoined(PlayerJoinedEventArgs ev) { ServerEvents.Raise(Joined, ev); }
+        public static void RaiseLeft() { ServerEvents.Raise(Left, new PlayerLeftEventArgs()); }
+        public static void RaiseChangedRole() { ServerEvents.Raise(ChangedRole, new PlayerChangedRoleEventArgs()); }
+        public static int LogSubscribers { get { return Count(Left) + Count(ChangedRole); } }
         public static int Visibilities;
         public static void OnValidatedVisibility(PlayerValidatedVisibilityEventArgs ev) { Visibilities++; ServerEvents.Raise(ValidatedVisibility, ev); }
         /// <summary>Harness: another plugin that decides about effects.</summary>
@@ -217,8 +232,34 @@ namespace LabApi.Events.Handlers
     }
 }
 
+namespace LabApi.Loader
+{
+    using LabApi.Loader.Features.Plugins;
+
+    public static class ConfigurationLoader
+    {
+        /// <summary>Harness: where LabAPI's configs folder would be.</summary>
+        public static string FakeConfigs;
+        public static bool FakeThrow;
+
+        public static System.IO.DirectoryInfo GetConfigDirectory(Plugin plugin, bool isGlobal = false)
+        {
+            if (FakeThrow) throw new UnauthorizedAccessException("fake config directory not writable");
+            return System.IO.Directory.CreateDirectory(System.IO.Path.Combine(System.IO.Path.Combine(FakeConfigs, isGlobal ? "global" : "7777"), plugin.Name));
+        }
+    }
+
+    public static class PluginLoader
+    {
+        static readonly Dictionary<Plugin, System.Reflection.Assembly> _plugins = new Dictionary<Plugin, System.Reflection.Assembly>();
+        public static Dictionary<Plugin, System.Reflection.Assembly> Plugins { get { return _plugins; } }
+    }
+}
+
 namespace LabApi.Events.Arguments.ServerEvents
 {
+    public class WaveRespawnedEventArgs : EventArgs { }
+    public class ProjectileExplodedEventArgs : EventArgs { }
     public class PickupCreatedEventArgs : EventArgs
     {
         public PickupCreatedEventArgs(LabApi.Features.Wrappers.Pickup pickup) { Pickup = pickup; }
@@ -270,6 +311,8 @@ namespace LabApi.Events.Arguments.PlayerEvents
         public bool IsAllowed { get; set; }
     }
 
+    public class PlayerLeftEventArgs : EventArgs { }
+    public class PlayerChangedRoleEventArgs : EventArgs { }
     public class PlayerJoinedEventArgs : EventArgs
     {
         public PlayerJoinedEventArgs(ReferenceHub hub) { }

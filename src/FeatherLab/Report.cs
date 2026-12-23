@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using FeatherLab.Hits;
 
 namespace FeatherLab
 {
@@ -34,6 +35,11 @@ namespace FeatherLab
                 sb.Append(" Admin toys made static: ").Append(t.MadeStatic.ToString(Fmt.C));
                 if (t.MadeMoving > 0) sb.Append(" (made non-static again because they moved: ").Append(t.MadeMoving.ToString(Fmt.C)).Append(')');
                 sb.Append('.');
+            }
+            if (HitRegistration.On)
+            {
+                Tally hits = HitStats.Sum();
+                if (hits.Shots > 0) sb.Append(" Hit registration: ").Append(HitStats.Text(hits)).Append("; ").Append(HitStats.Fairness(hits)).Append('.');
             }
             if (j.PostponedFrames > 0)
                 sb.Append(" Cleanup work postponed in ").Append(Fmt.Count(j.PostponedFrames, "slow frame", "slow frames")).Append('.');
@@ -140,7 +146,13 @@ namespace FeatherLab
                 hiding = "unknown";
             }
             sb.Append("Items beyond the fog: ").Append(hiding).Append(".\n");
-            sb.Append("Shot queue timeout: ").Append(ShotQueue.State).Append(".\n");
+            sb.Append("Hit registration: ").Append(Text("hit registration status", () => HitRegistration.Describe(s))).Append(".\n");
+            if (HitRegistration.On)
+            {
+                string fair = Text("hit registration status", HitRegistration.Fairness);
+                if (fair != null) sb.Append("  Cover: ").Append(fair).Append(".\n");
+                sb.Append("  Late shots ").Append(ShotQueue.State).Append(".\n");
+            }
             string toys;
             try
             {
@@ -155,6 +167,7 @@ namespace FeatherLab
             sb.Append(ToysLine(s)).Append('\n');
             sb.Append("FeatherLab's own work: ").Append(Fmt.F(m.LastOwnAvgMs, "0.000")).Append(" ms per frame on average, ")
               .Append(Fmt.F(m.LastOwnMaxMs, "0.00")).Append(" ms at most (last second).\n");
+            sb.Append("Data log: ").Append(Text("data log status", () => DataLog.Describe(s))).Append(".\n");
             sb.Append("Errors: ").Append(Safe.Summary()).Append('.');
             return sb.ToString();
         }
@@ -223,6 +236,8 @@ namespace FeatherLab
             "featherlab set                      every setting and its current value\n" +
             "featherlab set <setting> <value>    change a setting (or several: more pairs after it) until the next restart or config reload\n" +
             "                                    (needs the ServerConfigs permission)\n" +
+            "featherlab log                      where the data log is (the file to send in with the server's own log)\n" +
+            "featherlab mark <text>              write a line of your own into the data log, to find a moment again (\"lag now\")\n" +
             "featherlab sweep                    run a cleanup pass now with the current settings (needs the FacilityManagement permission)\n" +
             "\"fl\" is short for \"featherlab\".";
     }

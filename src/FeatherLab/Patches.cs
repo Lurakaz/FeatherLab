@@ -12,24 +12,33 @@ namespace FeatherLab
     {
         private static readonly Dictionary<string, object> Instances = new Dictionary<string, object>();
 
+        /// <summary>Harmony's Priority.Normal, and Priority.First: before the other plugins' patches of a method.</summary>
+        public const int Normal = 400, First = 800;
+
         /// <summary>Puts a prefix before a method.</summary>
         public static void Prefix(Assembly harmony, string id, MethodBase target, MethodInfo prefix)
         {
-            Add(harmony, id, target, "prefix", prefix);
+            Add(harmony, id, target, "prefix", prefix, Normal);
         }
 
         /// <summary>Has a method's instructions changed by a transpiler.</summary>
         public static void Transpiler(Assembly harmony, string id, MethodBase target, MethodInfo transpiler)
         {
-            Add(harmony, id, target, "transpiler", transpiler);
+            Add(harmony, id, target, "transpiler", transpiler, Normal);
         }
 
-        private static void Add(Assembly harmony, string id, MethodBase target, string kind, MethodInfo patch)
+        /// <summary>Adds a patch ("prefix", "postfix", "transpiler" or "finalizer") to a method.</summary>
+        public static void Add(Assembly harmony, string id, MethodBase target, string kind, MethodInfo patch, int priority)
         {
             Type type = harmony.GetType("HarmonyLib.Harmony", true);
             MethodInfo add = FindPatch(type, kind);
             if (add == null) throw new MissingMethodException("HarmonyLib.Harmony", "Patch");
             object method = NewHarmonyMethod(harmony.GetType("HarmonyLib.HarmonyMethod", true), patch);
+            if (priority != Normal)
+            {
+                FieldInfo order = method.GetType().GetField("priority");
+                if (order != null && order.FieldType == typeof(int)) order.SetValue(method, priority);
+            }
             ParameterInfo[] ps = add.GetParameters();
             var args = new object[ps.Length];
             args[0] = target;

@@ -3,7 +3,7 @@
 They are in `LabAPI/configs/<port>/FeatherLab/config.yml`, each with an explanation above it. The defaults are the recommended values.
 How each part works is in [DETAILS.md](DETAILS.md).
 
-Only three of them change gameplay: `body_cleanup`, `item_cleanup` and `shot_queue_timeout_seconds`.
+Only three of them change gameplay: `body_cleanup`, `item_cleanup` and `hit_registration`.
 
 ## The server's work
 
@@ -68,13 +68,24 @@ Only three of them change gameplay: `body_cleanup`, `item_cleanup` and `shot_que
 | `protected_items` | every SCP item, `ArmorHeavy`, `KeycardO5`, `KeycardContainmentEngineer`, `KeycardFacilityManager`, `MicroHID`, `Jailbird`, `ParticleDisruptor`, `GunCom45` | Item types it never removes or merges, whatever their category. The SCP items listed: `SCP500`, `SCP207`, `AntiSCP207`, `SCP018`, `SCP268`, `SCP330`, `SCP2176`, `SCP244a`, `SCP244b`, `SCP1853`, `SCP1576`, `SCP1344`, `SCP1507Tape`, `SCP1509`, `Scp021J`, `GunSCP127`. |
 | `merge_ammo_within` | `3` | Merge ammo boxes of the same kind lying within this many meters (0 = off, otherwise 0.5 to 20). Works even if Ammo is not in `categories`. |
 
-## Shots (changes gameplay)
+## Hit registration
+
+**`hit_registration:`** (changes gameplay, needs Harmony 2; how it works: [DETAILS.md](DETAILS.md#hit-registration))
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `shot_queue_timeout_seconds` | `2.5` | How long the server keeps a queued shot before it drops it, 0.22 to 2.5 (0 or 0.22 = the game's own). Needs Harmony 2. |
+| `enabled` | `true` | Hit registration on or off. Off: every shot is judged by the game alone. |
+| `behind_cover_ms` | `200` | How long an enemy may already be out of the shooter's sight and still be hit, whatever the shooter's ping (100 to 400 milliseconds). The same limit goes for shots from around a corner. Lower is kinder to the one who hides, higher to players with a high ping. The game itself allows 320 to 400. |
+| `late_shots_ms` | `500` | How long a shot may wait on the server before it is dropped, when a player's shots arrive all at once (220 to 1000 milliseconds; 0 or 220 = the game's own). |
+| `margin_cm` | `1` | How far a bullet may pass from a body, an arm or a leg and still count (0 to 5 centimeters). Clothes and gear stick out of the hit boxes by 1 to 3. |
 
-## Monitor (`monitor:`)
+## Monitor and data log
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `data_log` | `true` | Write a small file about how the server runs, to be sent in together with the server's own log when something is to be looked at. No names, SteamIDs or IP addresses. What is in it: [DETAILS.md](DETAILS.md#data-log). |
+
+**`monitor:`**
 
 | Setting | Default | Meaning |
 |---|---|---|
@@ -85,7 +96,7 @@ Only three of them change gameplay: `body_cleanup`, `item_cleanup` and `shot_que
 ## Good to know
 
 - **Trying a setting out**: `featherlab set <setting> <value>` changes it at once and until the next restart, without changing the file.
-  For a setting inside a section: `featherlab set body_cleanup.enabled false`. Needs the ServerConfigs permission.
+  For a setting inside a section: `featherlab set hit_registration.enabled false`. Needs the ServerConfigs permission.
 - **Without a restart**: `labapi reload configs` applies a changed file, with the exceptions [below](#transparency).
 - **Mistakes**: values out of range are corrected with a console warning, and unknown item, role or category names are listed and
   ignored. LabAPI rewrites the file on every start and drops keys it does not know, so a misspelled key disappears. If the file is
@@ -97,15 +108,16 @@ Only three of them change gameplay: `body_cleanup`, `item_cleanup` and `shot_que
 CSG 5.2 lets a server count as transparently modded when its plugins do not affect gameplay. LabAPI asks every plugin
 once, at startup, after enabling them. So FeatherLab decides once, when it is enabled:
 
-- It reports itself as **not** transparent if, at that moment, body or item cleanup is on (and `dry_run` is off), or the
-  shot queue timeout is actually in effect (Harmony installed, the game's code as expected). With the defaults, that is
-  the case. Those options then work, including after reloads. The startup line says why.
+- It reports itself as **not** transparent if, at that moment, body or item cleanup is on (and `dry_run` is off), or hit
+  registration is on and can work on this server (the game's code as expected, no other plugin in its way; Harmony may still come
+  with another plugin). With the defaults, that is the case. Those options then work, including after reloads. The startup line
+  says why.
 - Otherwise it reports itself as transparent. Turning one of those options on later by reloading only logs a warning,
   and it stays off until the next restart. A server flagged transparent never runs anything that changes gameplay.
 - A dry run changes nothing, so `dry_run: true` with the cleanup on still counts as transparent. Use it to preview.
 
-To be transparent, set `body_cleanup: enabled: false`, `item_cleanup: enabled: false` and
-`shot_queue_timeout_seconds: 0`, and restart. Everything else FeatherLab does keeps it transparent.
+To be transparent, set `enabled: false` in `body_cleanup:`, in `item_cleanup:` and in `hit_registration:`, and restart. Everything
+else FeatherLab does keeps it transparent.
 
 ## For scripts
 

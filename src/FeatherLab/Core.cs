@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using FeatherLab.Hits;
 using LabApi.Events.Arguments.PlayerEvents;
 using LabApi.Events.Arguments.ServerEvents;
 using LabApi.Events.Handlers;
@@ -13,7 +14,7 @@ namespace FeatherLab
     /// <summary>Plugin state and lifecycle. Everything runs on the server's main thread.</summary>
     internal static class Core
     {
-        public static readonly Version PluginVersion = new Version(1, 0, 0);
+        public static readonly Version PluginVersion = new Version(1, 1, 0);
 
         public static Settings Settings = new Settings();
 
@@ -36,14 +37,15 @@ namespace FeatherLab
         public static PlayerAnimation Animation;
         public static WorkerThreads Workers;
 
-        // The second look at doors and at SCP-244's fog, right before the animations (FrameClock), is part of the plugin's own
-        // cost too.
+        // The second look at doors and at SCP-244's fog, right before the animations, and the look at the players after them
+        // (FrameClock) are part of the plugin's own cost too.
         private static long _lateTicks;
+        private static double _nextRepair;
         private static GameObject _host;
 
         // Transparency (CSG 5.2) is decided once, when the plugin is enabled, and never changes afterwards: LabAPI sets the
         // server's "transparently modded" flag at startup only, after enabling the plugins. So the options that change
-        // gameplay (body and item cleanup, the shot queue timeout) can work only if they were in effect at that moment; a
+        // gameplay (body and item cleanup, hit registration) can work only if they were in effect at that moment; a
         // later config reload cannot turn them on while the server is flagged transparent.
         private static bool? _transparent;
 
@@ -70,8 +72,9 @@ namespace FeatherLab
         /// <summary>Why FeatherLab is not transparent (for the startup line and the status), or null.</summary>
         public static string NotTransparentBecause;
 
-        // Applies the gameplay-changing options that are on and decides transparency from what is really in effect: the shot
-        // queue timeout counts only if it could be applied (Harmony installed, the game's code as expected).
+        // Applies the gameplay-changing options that are on and decides transparency from what is really in effect: hit
+        // registration does not count when it cannot work here (the game's code is another, a plugin changes it). It does while it
+        // only waits for Harmony, which another plugin may bring in a moment.
         private static void Decide()
         {
             if (_transparent != null) return;
@@ -79,11 +82,8 @@ namespace FeatherLab
             if (!_answeredWhileDisabled)
             {
                 if (Settings.WantsCleanupChanges) why.Add("body or item cleanup is on");
-                if (Settings.WantsShotTimeout)
-                {
-                    Safe.Run("shot queue timeout", () => ShotQueue.Set(Settings.ShotTimeout));
-                    if (ShotQueue.Applied > 0) why.Add("the shot queue timeout is in effect");
-                }
+                Safe.Run("hit registration", ApplyHits);
+                if (Settings.HitRegistration && HitRegistration.Failure == null) why.Add("hit registration is on");
             }
             _transparent = why.Count == 0;
             NotTransparentBecause = _transparent.Value ? null : string.Join(" and ", why.ToArray());
@@ -99,13 +99,15 @@ namespace FeatherLab
             foreach (string w in s.Warnings) Log.Warn("config.yml: " + w);
             if (!reload) return;
             Log.Info("Settings now: " + s.Describe() + ".");
+            Safe.Run("data log", () => DataLog.Apply(s.DataLog));
+            Safe.Run("data log", () => DataLog.SettingsChanged(s));
             ApplyUpdates();
             if (_transparent == true && s.WantsCleanupChanges)
             {
                 Log.Warn("body_cleanup / item_cleanup change gameplay and were off when the server started, so they stay off until the next restart " +
                          "(the server's transparently-modded flag is only decided at startup). Use dry_run to preview them now.");
             }
-            if (s.ShotTimeout != old.ShotTimeout) Safe.Run("shot queue timeout", ApplyShotTimeout);
+            if (s.HitRegistration != old.HitRegistration || s.Cover != old.Cover || s.Margin != old.Margin || s.LateShots != old.LateShots) Safe.Run("hit registration", ApplyHits);
         }
 
         /// <summary>The parts that take over a piece of the game's own work: on or off, as the settings say.</summary>
@@ -116,37 +118,17 @@ namespace FeatherLab
             Safe.Run("object updates", () => ObjectUpdates.Apply(s.FastObjects));
         }
 
-        /// <summary>After a reload: applies the shot queue timeout if gameplay changes are allowed (removing it always is).</summary>
-        private static void ApplyShotTimeout()
-        {
-            double want = Settings.ShotTimeout;
-            if (want > 0 && !GameplayChangesAllowed)
-            {
-                ShotQueue.Set(0);
-                string missing;
-                if (ShotQueue.FindHarmony(out missing) == null)
-                {
-                    ShotQueue.State = "not applied: " + missing;
-                    Log.Warn(ShotQueue.HarmonyAdvice(missing));
-                }
-                else if (ShotQueue.Failure != null)
-                {
-                    ShotQueue.State = "not applied: " + ShotQueue.Failure;
-                    Log.Warn("The shot queue timeout cannot be applied on this server: " + ShotQueue.Failure + ".");
-                }
-                else
-                {
-                    StaysOffUntilRestart();
-                }
-                return;
-            }
-            ShotQueue.Set(want);
-        }
+        /// <summary>Hit registration is on in the settings, but may not start before the next restart (see <see cref="GameplayChangesAllowed"/>).</summary>
+        public static bool HitsHeldBack { get; private set; }
 
-        private static void StaysOffUntilRestart()
+        /// <summary>Hit registration on or off, as the settings say. Turning it off is always possible.</summary>
+        private static void ApplyHits()
         {
-            ShotQueue.State = "not applied until the next restart (the server was flagged transparent at startup)";
-            Log.Warn("shot_queue_timeout_seconds changes gameplay and was not in effect when the server started, so it stays off until the next restart " +
+            Settings s = Settings;
+            HitsHeldBack = s.HitRegistration && _transparent == true;
+            HitRegistration.Apply(s.HitRegistration && !HitsHeldBack, s.Cover, s.Margin, s.LateShots);
+            if (!HitsHeldBack) return;
+            Log.Warn("hit_registration changes gameplay and was off when the server started, so it stays off until the next restart " +
                      "(the server's transparently-modded flag is only decided at startup).");
         }
 
@@ -175,6 +157,10 @@ namespace FeatherLab
             Doors = Safe.Get("idle doors", () => new IdleDoors(), null);
             Animation = Safe.Get("player animation", () => new PlayerAnimation(), null);
             Workers = Safe.Get("worker threads", () => new WorkerThreads(), null);
+            // The marks first: hit registration needs them.
+            FrameClock.BeforeAnimation = BeforeAnimation;
+            FrameClock.AfterBodies = AfterBodies;
+            Safe.Run("frame clock", FrameClock.Install);
             Decide();
             bool transparent = _transparent.Value;
             Enabled = true;
@@ -186,8 +172,7 @@ namespace FeatherLab
             Safe.Run("event PickupCreated", () => ServerEvents.PickupCreated += OnPickupCreated);
             Safe.Run("event Joined", () => PlayerEvents.Joined += OnJoined);
             ApplyUpdates();
-            FrameClock.BeforeAnimation = BeforeAnimation;
-            Safe.Run("frame clock", FrameClock.Install);
+            Safe.Run("data log", () => DataLog.Apply(Settings.DataLog));
             Safe.Run("frame driver", () =>
             {
                 _host = new GameObject("FeatherLab");
@@ -200,9 +185,9 @@ namespace FeatherLab
             {
                 if (Settings.WantsCleanupChanges)
                     Log.Warn("body_cleanup / item_cleanup change gameplay, and LabAPI was told FeatherLab is transparent before it was enabled, so they stay off until the next restart.");
-                if (Settings.WantsShotTimeout) StaysOffUntilRestart();
+                if (Settings.HitRegistration) Safe.Run("hit registration", ApplyHits);
             }
-            Safe.Run("other plugins", WarnAboutFrameForge);
+            Safe.Run("other plugins", WarnAboutOthers);
         }
 
         /// <summary>
@@ -226,16 +211,20 @@ namespace FeatherLab
 
         /// <summary>
         /// FrameForge is a plugin with the same goal. With both installed, its patches are on methods FeatherLab checks, so those parts
-        /// of FeatherLab would stay off, each with a warning of its own that does not say what to do about it.
+        /// of FeatherLab would stay off, each with a warning of its own that does not say what to do about it. HitregFix gives a shot that
+        /// missed another try with a thicker bullet: after hit registration that only makes hits of shots that were beside the enemy.
         /// </summary>
-        private static void WarnAboutFrameForge()
+        private static void WarnAboutOthers()
         {
             foreach (Assembly a in AppDomain.CurrentDomain.GetAssemblies())
             {
-                if (a.GetName().Name != "FrameForge") continue;
-                Log.Warn("FrameForge is installed too. FeatherLab has everything of FrameForge that helped in the tests, and both change the same code of the game: " +
-                         "remove FrameForge.dll and restart the server.");
-                return;
+                string name = a.GetName().Name;
+                if (name == "FrameForge")
+                    Log.Warn("FrameForge is installed too. FeatherLab has everything of FrameForge that helped in the tests, and both change the same code of the game: " +
+                             "remove FrameForge.dll and restart the server.");
+                if (name == "HitregFix" && Settings.HitRegistration)
+                    Log.Warn("HitregFix is installed too. It and FeatherLab's hit_registration both correct shots, and together they count shots that were beside the enemy: " +
+                             "remove HitregFix.dll and restart the server.");
             }
         }
 
@@ -261,8 +250,10 @@ namespace FeatherLab
             if (Lights != null) Safe.Run("light toy shadows", () => Lights.Restore());
             if (Toys != null) Safe.Run("static toys", () => Toys.Restore());
             if (Hiding != null) Safe.Run("item hiding", () => Hiding.Restore());
-            Safe.Run("shot queue timeout", () => ShotQueue.Set(0));
+            Safe.Run("hit registration", () => HitRegistration.Apply(false, 0.2, 0, 0));
+            Safe.Run("data log", DataLog.Stop);
             FrameClock.BeforeAnimation = null;
+            FrameClock.AfterBodies = null;
             Safe.Run("frame clock", FrameClock.Remove);
             if (_host != null) Safe.Run("frame driver", () => UnityEngine.Object.Destroy(_host));
             _host = null;
@@ -302,6 +293,15 @@ namespace FeatherLab
             _lateTicks += Clock.Ticks - start;
         }
 
+        /// <summary>After every script and every animation: where the players are and how they stand, for the shots of the next frames.</summary>
+        private static void AfterBodies()
+        {
+            if (!Enabled || !HitRegistration.On) return;
+            long start = Clock.Ticks;
+            HitRegistration.AfterBodies();
+            _lateTicks += Clock.Ticks - start;
+        }
+
         /// <summary>Unity Update of the driver object.</summary>
         public static void Frame()
         {
@@ -320,6 +320,16 @@ namespace FeatherLab
             catch (Exception e) { Safe.Report("player updates", e); }
             try { ObjectUpdates.Tick(now); }
             catch (Exception e) { Safe.Report("object updates", e); }
+            try { HitRegistration.Tick(now); }
+            catch (Exception e) { Safe.Report("hit registration", e); }
+            try { DataLog.Tick(now); }
+            catch (Exception e) { Safe.Report("data log", e); }
+            if (now >= _nextRepair)
+            {
+                _nextRepair = now + 1;
+                try { FrameClock.Repair(); }
+                catch (Exception e) { Safe.Report("frame clock", e); }
+            }
             if (Effects != null)
             {
                 try { Effects.Tick(s, now); }
@@ -392,6 +402,8 @@ namespace FeatherLab
                 Janitor.ClearRound();
                 Gas.Reset();
                 Monitor.BeginRound(Clock.Now);
+                HitStats.Reset();
+                DataLog.RoundStarted();
             });
         }
 
@@ -403,6 +415,7 @@ namespace FeatherLab
                 double now = Clock.Now;
                 Janitor.FlushLog(now, true);
                 if (Settings.RoundReport && Monitor.RoundActive) Log.Info(Report.Round(now));
+                if (Monitor.RoundActive) Safe.Run("data log", () => DataLog.RoundEnded(now));
                 Monitor.EndRound();
                 Janitor.Reset();
                 Janitor.ClearRound();

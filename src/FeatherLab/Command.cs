@@ -62,6 +62,10 @@ namespace FeatherLab
                         if (pending == null && Core.Enabled && Core.Workers != null) pending = Core.Workers.Pending(Core.Settings);
                         response = pending == null ? "Ready." : "Not yet: " + pending + ".";
                         return true;
+                    case "log":
+                        return Where(sender, out response);
+                    case "mark":
+                        return Mark(arguments, sender, out response);
                     case "help":
                         response = Report.Help;
                         return true;
@@ -76,6 +80,38 @@ namespace FeatherLab
                 response = "FeatherLab could not run this command: " + e.Message;
                 return false;
             }
+        }
+
+        private static bool Where(ICommandSender sender, out string response)
+        {
+            if (DataLog.Path == null)
+            {
+                response = "There is no data log: " + DataLog.Describe(Core.Settings) + ".";
+                return false;
+            }
+            // The whole path can have the name of the server's owner in it: only for those who may read the configs.
+            string path = HasPermission(sender, "ServerConfigs", out response) ? DataLog.Path : DataLog.Describe(Core.Settings);
+            response = "The data log of this server start:\n" + path + "\nSend it together with the server's own log of the same time. It is at most a quarter of a minute behind.";
+            return true;
+        }
+
+        private static bool Mark(ArraySegment<string> arguments, ICommandSender sender, out string response)
+        {
+            if (!HasPermission(sender, "ServerConsoleCommands", out response)) return false;
+            if (DataLog.Path == null)
+            {
+                response = "There is no data log: " + DataLog.Describe(Core.Settings) + ".";
+                return false;
+            }
+            string text = string.Join(" ", arguments.Array, arguments.Offset + 1, arguments.Count - 1).Trim();
+            if (text.Length == 0)
+            {
+                response = "Usage: featherlab mark <text>, for example: featherlab mark players say it lags";
+                return false;
+            }
+            DataLog.Mark(text);
+            response = "Written into the data log.";
+            return true;
         }
 
         private static bool Set(ArraySegment<string> arguments, ICommandSender sender, out string response)

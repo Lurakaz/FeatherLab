@@ -52,6 +52,12 @@ namespace FeatherLab
         /// </summary>
         public static Action BeforeAnimation;
 
+        /// <summary>
+        /// Called once per frame after every script and every animation (the first thing in PostLateUpdate): how the bodies stand now is
+        /// what the server's next answer to a shot is about. Must not throw.
+        /// </summary>
+        public static Action AfterBodies;
+
         public static bool Installed
         {
             get { return _installed; }
@@ -112,6 +118,7 @@ namespace FeatherLab
             }
             Loop.SetPlayerLoop(loop);
             Why = null;
+            _wholeBefore = -1;
             _installed = true;
         }
 
@@ -132,6 +139,24 @@ namespace FeatherLab
                 if (others.Count != systems.Length) phases[i].subSystemList = others.ToArray();
             }
             Loop.SetPlayerLoop(loop);
+        }
+
+        private static long _wholeBefore = -1;
+        private static int _repairs;
+
+        /// <summary>
+        /// Once a second: when something has replaced Unity's frame and FeatherLab's marks with it, they are put in again. A plugin that does
+        /// so all the time is left alone after a few times.
+        /// </summary>
+        public static void Repair()
+        {
+            if (!_installed) return;
+            bool gone = Whole == _wholeBefore;
+            _wholeBefore = Whole;
+            if (!gone) return;
+            Remove();
+            if (_repairs++ < 5) Install();
+            else Why = "another plugin replaces Unity's frame again and again";
         }
 
         private static PlayerLoopSystem Mark(Type name, PlayerLoopSystem.UpdateFunction mark)
@@ -185,6 +210,8 @@ namespace FeatherLab
         private static void OnPostLate()
         {
             Next(4);
+            Action work = AfterBodies;
+            if (work != null) work();
         }
 
         private static void OnEnd()

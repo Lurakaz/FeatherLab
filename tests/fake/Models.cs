@@ -33,6 +33,11 @@ namespace ProgressiveCulling
 
 namespace PlayerRoles.FirstPersonControl.Thirdperson
 {
+    public abstract class ModelReferencePoint : MonoBehaviour
+    {
+        public Transform FastTr { get { return transform; } }
+    }
+
     public class CharacterModel : GameObjectPools.PoolObject
     {
         public ReferenceHub OwnerHub { get; private set; }
@@ -43,6 +48,8 @@ namespace PlayerRoles.FirstPersonControl.Thirdperson
         public Effects.Outlines.OutlineEffectController OutlineController { get { return FakeOutline; } }
 #endif
         public HitboxIdentity[] Hitboxes { get; set; }
+        public CharacterModel() { Hitboxes = new HitboxIdentity[0]; CachedTransform = new Transform(); }
+        public Transform CachedTransform { get; private set; }
         public void FakeOwn(ReferenceHub owner, IFpcRole role) { OwnerHub = owner; LastRole = role; }
     }
 
@@ -212,11 +219,14 @@ namespace PlayerRoles.FirstPersonControl.Thirdperson.Subcontrollers.Wearables
 
 public enum HitboxType { Body, Limb, Headshot }
 
-public class HitboxIdentity : MonoBehaviour
+public class HitboxIdentity : PlayerRoles.FirstPersonControl.Thirdperson.ModelReferencePoint
 {
     /// <summary>Harness: the server's friendly_fire setting.</summary>
     public static bool FakeFriendlyFire;
     public static int FakeAsked;
+    readonly Collider[] _colliders = { new CapsuleCollider() };
+    public Collider[] TargetColliders { get { return _colliders; } }
+    public HitboxType HitboxType { get { return HitboxType.Body; } }
     private static bool AllowFriendlyFire { get { FakeAsked++; return FakeFriendlyFire; } }
     public static bool IsEnemy(RoleTypeId attackerRole, RoleTypeId victimRole) { throw Graft.Missing; }
     public static bool IsEnemy(Team attackerTeam, Team victimTeam) { throw Graft.Missing; }

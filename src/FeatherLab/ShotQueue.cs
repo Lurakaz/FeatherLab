@@ -11,13 +11,13 @@ using InventorySystem.Items;
 namespace FeatherLab
 {
     /// <summary>
-    /// The shot queue timeout. The server queues the shots of automatic weapons (AutomaticActionModule), shotguns
-    /// (PumpActionModule) and the particle disruptor (DisruptorActionModule) in a FullAutoShotsQueue&lt;T&gt;, and
-    /// FullAutoShotsQueue&lt;T&gt;.TryDequeue drops a shot that waited there longer than the constant
-    /// NetworkShootRequestTimeout (0.22 s), which loses shots of players whose packets arrive in bursts. FeatherLab replaces
-    /// that constant with a Harmony transpiler, in both instantiations the game has (T = AutomaticActionModule.ShotRequest
-    /// and T = ShotBacktrackData). The game's types are found by name, so a game update that renames them only turns this
-    /// off, with a warning.
+    /// Late shots (hit_registration.late_shots_ms). The server queues the shots of automatic weapons (AutomaticActionModule),
+    /// shotguns (PumpActionModule) and the particle disruptor (DisruptorActionModule) in a FullAutoShotsQueue&lt;T&gt;, and
+    /// FullAutoShotsQueue&lt;T&gt;.TryDequeue drops a shot that waited there longer than the constant NetworkShootRequestTimeout
+    /// (0.22 s), which loses shots of players whose packets arrive in bursts. As a part of hit registration FeatherLab replaces
+    /// that constant with a Harmony transpiler, in both instantiations the game has (T = AutomaticActionModule.ShotRequest and
+    /// T = ShotBacktrackData). The game's types are found by name, so a game update that renames them only turns this off, with a
+    /// warning.
     /// Harmony is not part of LabAPI. FeatherLab uses the 0Harmony that is loaded (LabAPI's dependencies folder, or EXILED's)
     /// and calls it by reflection; only the transpiler itself is compiled against HarmonyLib.CodeInstruction.
     /// </summary>
@@ -49,7 +49,9 @@ namespace FeatherLab
         public static double Applied;
 
         /// <summary>For the status command.</summary>
-        public static string State = "off (the game's 0.22 s)";
+        public static string State = GamesOwn;
+
+        private const string GamesOwn = "wait up to 220 ms (the game's own)";
 
         /// <summary>Why the last attempt with Harmony installed patched nothing (the game's code is not as expected), or null.</summary>
         public static string Failure;
@@ -126,7 +128,7 @@ namespace FeatherLab
             if (!(seconds > 0))
             {
                 Remove();
-                State = "off (the game's 0.22 s)";
+                State = GamesOwn;
                 return;
             }
             if (seconds == Applied && Patched.Count > 0) return;
@@ -136,7 +138,6 @@ namespace FeatherLab
             if (harmony == null)
             {
                 State = "not applied: " + missing;
-                Log.Warn(HarmonyAdvice(missing));
                 return;
             }
             string problem;
@@ -145,7 +146,7 @@ namespace FeatherLab
             {
                 Failure = problem;
                 State = "not applied: " + problem;
-                Log.Warn("The shot queue timeout is not applied: " + problem + ". Shots keep the game's 0.22 s timeout.");
+                Log.Warn("late_shots_ms is not applied: " + problem + ". Shots keep the game's limit of 220 ms.");
                 return;
             }
 
@@ -197,10 +198,7 @@ namespace FeatherLab
             {
                 Failure = null;
                 Applied = seconds;
-                State = Fmt.F(seconds, "0.##") + " s (the game's is 0.22 s), in " + Fmt.Count(Patched.Count, "shot queue", "shot queues") +
-                        (failures.Count > 0 ? "; failed in " + failures.Count.ToString(Fmt.C) : "");
-                Log.Info("Shot queue timeout: queued shots of automatic weapons, shotguns and the particle disruptor now wait up to " +
-                         Fmt.F(seconds, "0.##") + " s before the server drops them (the game: 0.22 s).");
+                State = "wait up to " + Fmt.F(1000 * seconds, "0") + " ms (the game: 220 ms)" + (failures.Count > 0 ? "; failed in " + Fmt.Count(failures.Count, "of the two shot queues", "shot queues") : "");
             }
             else
             {
@@ -208,8 +206,8 @@ namespace FeatherLab
                 State = "not applied: " + Failure;
             }
             if (failures.Count > 0)
-                Log.Warn("The shot queue timeout could not be applied" + (Patched.Count > 0 ? " everywhere" : "") + ": " + string.Join("; ", failures.ToArray()) +
-                         (Patched.Count > 0 ? "" : ". Shots keep the game's 0.22 s timeout."));
+                Log.Warn("late_shots_ms could not be applied" + (Patched.Count > 0 ? " everywhere" : "") + ": " + string.Join("; ", failures.ToArray()) +
+                         (Patched.Count > 0 ? "" : ". Shots keep the game's limit of 220 ms."));
         }
 
         /// <summary>Removes FeatherLab's transpiler from every method it patched (other plugins' patches stay).</summary>
@@ -241,7 +239,7 @@ namespace FeatherLab
             }
             Patched.Clear();
             Applied = 0;
-            State = "off (the game's 0.22 s)";
+            State = GamesOwn;
         }
 
         private static MethodInfo UnpatchMethod()
@@ -297,14 +295,6 @@ namespace FeatherLab
             }
             problem = null;
             return targets;
-        }
-
-        /// <summary>The console warning for a server without a usable Harmony.</summary>
-        public static string HarmonyAdvice(string problem)
-        {
-            return "shot_queue_timeout_seconds needs Harmony 2, and " + (problem == NotInstalled ? "this server has not loaded it" : problem) +
-                   ". Put 0Harmony.dll (Harmony 2) in LabAPI's dependencies folder (for example .../LabAPI/dependencies/global/) and restart. " +
-                   "Until then shots keep the game's 0.22 s timeout.";
         }
 
         private static string Describe(MethodBase m)
