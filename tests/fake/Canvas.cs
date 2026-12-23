@@ -1,4 +1,4 @@
-// Fake UnityEngine.UIModule for the SLPerf harness.
+// Fake UnityEngine.UIModule for the FeatherLab harness.
 using System.Reflection;
 [assembly: AssemblyVersion("0.0.0.0")]
 

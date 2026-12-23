@@ -1,4 +1,4 @@
-// Fake Mirror for the SLPerf harness (same public members as the game's build). What each player's game would hold is tracked
+// Fake Mirror for the FeatherLab harness (same public members as the game's build). What each player's game would hold is tracked
 // per connection (observing), with the spawn and hide messages it would get. The bodies that only say "throw Missing.Body" are
 // replaced by the server's own Mirror code when the harness is built (graft/Graft.cs): who observes an object is decided by the
 // real NetworkServer.RebuildObservers, InterestManagement.Rebuild, NetworkIdentity.AddObserver and SpawnObserversForConnection.
@@ -334,7 +334,7 @@ namespace Mirror
 #if GRAFTED
         public static void RebuildObservers(NetworkIdentity identity, bool initialize) { throw Missing.Body; }
 #if NO_TIMESAMPLE
-        // Harness: a Mirror that decides in a way SLPerf does not know (this one is not replaced by the real code).
+        // Harness: a Mirror that decides in a way FeatherLab does not know (this one is not replaced by the real code).
         private static void RebuildObserversDefault(NetworkIdentity identity, bool initialize)
         {
             if (!initialize || identity.visible == Visibility.ForceHidden) return;

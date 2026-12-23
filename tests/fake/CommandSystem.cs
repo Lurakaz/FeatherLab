@@ -1,4 +1,4 @@
-// Fake CommandSystem.Core for the SLPerf harness.
+// Fake CommandSystem.Core for the FeatherLab harness.
 using System;
 using System.Reflection;
 [assembly: AssemblyVersion("0.0.0.0")]

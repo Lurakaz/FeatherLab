@@ -1,5 +1,5 @@
 // Scenarios for player_animation_every_frames on SCP:SL 15.0: which ways to leave an animation out of a frame work on a server,
-// what they save there, and what SLPerf does with the answer. The engine is the stand-in's (fake/Animation.cs); each scenario says
+// what they save there, and what FeatherLab does with the answer. The engine is the stand-in's (fake/Animation.cs); each scenario says
 // what it can and cannot do.
 #if SL15
 using System;
@@ -71,7 +71,7 @@ static partial class Harness
     static bool Measuring { get { return (bool)GetF(Animation, "Measuring"); } }
     static bool AllKnown { get { return new[] { "Component", "Graph", "Culling" }.All(w => Known(w) != "Unknown"); } }
 
-    static void Set(string value) { Command(new FakeSender { Perms = (PlayerPermissions)~0UL }, "slperf", "set", "player_animation_every_frames", value); }
+    static void Set(string value) { Command(new FakeSender { Perms = (PlayerPermissions)~0UL }, "featherlab", "set", "player_animation_every_frames", value); }
 
     /// <summary>Every animator as the game has it: on, at the normal speed, always animated, its graph running.</summary>
     static bool AsTheGame(Walker w)
@@ -102,7 +102,7 @@ static partial class Harness
 
     static void FindsOut()
     {
-        Console.WriteLine("== every third frame: SLPerf finds out how");
+        Console.WriteLine("== every third frame: FeatherLab finds out how");
         Start(NoCleanup);
         Costs();
         Crowd(20);
@@ -121,7 +121,7 @@ static partial class Harness
         Check(Ready().Contains("Not yet: measuring what it saves to animate the players in every third frame (round 2)."), Ready());
         double measured = RunUntil(() => Measured, 60);
         Check(measured > 18 && measured < 20 && Using == "Graph", "after 12 rounds the answer is clear (" + N(measured + 3, "0.0") + " s): stopping the animator's graph saves the most");
-        const string Said = "[INFO] [SLPerf] Players are animated in every third frame from now on: that saves 0.33 of the 0.50 ms the main thread works per frame (measured with 20 players).";
+        const string Said = "[INFO] [FeatherLab] Players are animated in every third frame from now on: that saves 0.33 of the 0.50 ms the main thread works per frame (measured with 20 players).";
         Check(LoggedCount(Said) == 1, Logger.Lines.FirstOrDefault(l => l.Contains("Players are animated")) ?? "nothing was logged");
         Check(AnimationLine.Contains("; everyone else in every third frame, that saves 0.33 of the 0.50 ms the main thread works per frame (measured with 20 players)."), AnimationLine);
         Check(WaysLine == "  Measured: every third frame against every frame (0.50 ms), switched off: -0.05 ms saved (+-0.00); graph stopped: 0.33 ms saved (+-0.00); culled: 0.23 ms saved (+-0.00).", WaysLine);
@@ -157,7 +157,7 @@ static partial class Harness
         Check(done && !Measured && AnimationLine.Contains("; everyone else in every frame and every fourth in turns, to measure what that saves (round 1)."), AnimationLine);
         double again = RunUntil(() => Measured, 60);
         rate = Rate(Walkers, 10);
-        Check(again > 21 && again < 25 && Math.Abs(rate - 15) < 0.2, "slperf set player_animation_every_frames 4: measured anew (" + N(again, "0.0") + " s), then every fourth frame (" + N(rate, "0.0") + " times a second)");
+        Check(again > 21 && again < 25 && Math.Abs(rate - 15) < 0.2, "featherlab set player_animation_every_frames 4: measured anew (" + N(again, "0.0") + " s), then every fourth frame (" + N(rate, "0.0") + " times a second)");
         Run(5, 30);
         foreach (Walker w in Walkers) w.Longest = 0;
         rate = Rate(Walkers, 10, 30);
@@ -166,7 +166,7 @@ static partial class Harness
         Set("1");
         Frame(1.0 / 60);
         rate = Rate(Walkers, 2);
-        Check(rate == 60 && Walkers.All(AsTheGame) && AnyWrong() == null, "slperf set player_animation_every_frames 1: every frame again at once, everything as the game has it");
+        Check(rate == 60 && Walkers.All(AsTheGame) && AnyWrong() == null, "featherlab set player_animation_every_frames 1: every frame again at once, everything as the game has it");
         Check(AnimationLine.Contains("; everyone else in every frame."), AnimationLine);
         Set("4");
         Frame(1.0 / 60);
@@ -200,7 +200,7 @@ static partial class Harness
         Crowd(players);
         RunUntil(() => Measured, 90);
         Run(0.5);
-        if (Using != way) Check(false, "the scenario needs " + way + ", but SLPerf uses " + Using);
+        if (Using != way) Check(false, "the scenario needs " + way + ", but FeatherLab uses " + Using);
     }
 
     static void GameOwnPause()
@@ -220,14 +220,14 @@ static partial class Harness
                 w.Pause.PauseAnimation = false;
                 double before = Time.timeAsDouble - w.Last;
                 Frame(1.0 / 60);
-                // The game's own clock of the pause starts with the first frame it pauses, SLPerf's last update was up to three frames earlier.
+                // The game's own clock of the pause starts with the first frame it pauses, FeatherLab's last update was up to three frames earlier.
                 bool all = w.Updates == n + 1 && before > 2.4 && w.LastStep > before - 0.051;
                 w.Wrong = null;
                 Run(0.1);
                 bool on = Math.Abs(Rate(new[] { w }, 2) - 20) < 0.6 && AnyWrong() == null;
                 if (off && all && on && w != Walkers[7]) continue;
-                Check(off && all && on, !off ? "SCP-953 holds a player: SLPerf does not leave their animation alone" : !all ? "it lets go: the game cannot catch up with all of it" : !on ? AnyWrong() ?? "not every third frame afterwards"
-                    : "SCP-953 holds a player: the game pauses their animation and catches up with all of it when it lets go, as without SLPerf; then every third frame again");
+                Check(off && all && on, !off ? "SCP-953 holds a player: FeatherLab does not leave their animation alone" : !all ? "it lets go: the game cannot catch up with all of it" : !on ? AnyWrong() ?? "not every third frame afterwards"
+                    : "SCP-953 holds a player: the game pauses their animation and catches up with all of it when it lets go, as without FeatherLab; then every third frame again");
                 break;
             }
             Plug.Disable(); Plug = null;
@@ -311,7 +311,7 @@ static partial class Harness
         engine("Unity logs a warning whenever a stopped graph is asked for something", () => FakeGraph.OnSwitch += () => Application.FakeLog("Animator is not playing an AnimatorController", LogType.Warning), "Graph", "graph stopped: an animation made Unity log warnings when it was paused for single frames (", "Culling");
         engine("(other warnings do not count)", () => FakeGraph.OnSwitch += () => Application.FakeLog("Parent of RectTransform is being set", LogType.Warning), "None", "graph stopped: 0.33 ms saved", "Graph");
         engine("neither works, and switching the component costs more than it saves", () => { FakeGraph.StopDoesNothing = true; Animator.FakeAlwaysSeen = true; }, "Graph", "switched off: -0.05 ms saved", "None");
-        Check(LoggedCount("[INFO] [SLPerf] Players stay animated in every frame: leaving frames out saves nothing on this server (measured with 20 players).") == 1 &&
+        Check(LoggedCount("[INFO] [FeatherLab] Players stay animated in every frame: leaving frames out saves nothing on this server (measured with 20 players).") == 1 &&
               AnimationLine.Contains("; everyone else in every frame: a lower rate saves nothing on this server (measured with 20 players)."), AnimationLine);
         Check(Walkers.All(AsTheGame), "everything as the game has it");
 
@@ -363,7 +363,7 @@ static partial class Harness
         Check(AllKnown && NoWarnings(), "until one tells the time");
     }
 
-    const string PaceLost = "[WARN] [SLPerf] rest_unseen_players and player_animation_every_frames are off until the next restart: an animation did not keep its pace when it was paused for a frame (50% of the normal speed). The players are animated as without SLPerf.";
+    const string PaceLost = "[WARN] [FeatherLab] rest_unseen_players and player_animation_every_frames are off until the next restart: an animation did not keep its pace when it was paused for a frame (50% of the normal speed). The players are animated as without FeatherLab.";
 
     static void StopsWorking()
     {
@@ -372,7 +372,7 @@ static partial class Harness
         foreach (Walker w in Walkers) w.Forgetful = true;
         FakeGraph.StopDoesNothing = true;
         double t = RunUntil(() => Using != "Graph", 400);
-        Check(t > 0 && t < 330 && Using == "Culling" && LoggedCount("[WARN] [SLPerf] Players' animation: an animation did not keep its pace when it was paused for a frame (297% of the normal speed). SLPerf does it in another way from now on.") == 1,
+        Check(t > 0 && t < 330 && Using == "Culling" && LoggedCount("[WARN] [FeatherLab] Players' animation: an animation did not keep its pace when it was paused for a frame (297% of the normal speed). FeatherLab does it in another way from now on.") == 1,
               "stopped graphs run on from now on: noticed within " + N(t, "0") + " s, because it is checked every five minutes; the next best way takes over");
         foreach (Walker w in Walkers) w.Forgetful = false;
         Run(0.2);
@@ -382,7 +382,7 @@ static partial class Harness
         foreach (Walker w in Walkers) w.Forgetful = true;
         Animator.FakeAlwaysSeen = true;
         t = RunUntil(() => Using != "Culling", 400);
-        Check(t > 0 && Using == "None" && LoggedCount("Every player is animated in every frame again, as without SLPerf.") == 1 && AnimationLine.Contains("in every frame: a lower rate saves nothing on this server"), "that one stops working too, and the last one saves nothing: every frame");
+        Check(t > 0 && Using == "None" && LoggedCount("Every player is animated in every frame again, as without FeatherLab.") == 1 && AnimationLine.Contains("in every frame: a lower rate saves nothing on this server"), "that one stops working too, and the last one saves nothing: every frame");
         Check(Rate(Walkers, 2) == 60 && Walkers.All(AsTheGame), "everything as the game has it");
 
         Found();
@@ -447,10 +447,10 @@ static partial class Harness
         Crowd(5);
         Run(40);
         Check(AllKnown && !Measured && !Measuring && Rate(Walkers, 5) == 60, "5 players: the ways are known, everybody stays in every frame");
-        Check(AnimationLine.Contains("; everyone else in every frame until 6 are awake: then SLPerf measures whether a lower rate saves anything.") && Ready() == "Ready.", AnimationLine);
+        Check(AnimationLine.Contains("; everyone else in every frame until 6 are awake: then FeatherLab measures whether a lower rate saves anything.") && Ready() == "Ready.", AnimationLine);
         Another();
         Run(3);
-        Check(Measuring, "a sixth: SLPerf measures");
+        Check(Measuring, "a sixth: FeatherLab measures");
         ReferenceHub leaver = Walkers[5].Hub;
         ReferenceHub.AllHubs.Remove(leaver);
         Run(1);
@@ -495,7 +495,7 @@ static partial class Harness
             if (!Walkers.All(AsTheGame) || Rate(Walkers, 30) != 60) { Check(false, "off: not everything is as the game has it"); return; }
             Reload(NoCleanup);
         }
-        Check(windows == 2 && Using == "Graph" && AnyWrong() == null, AnyWrong() ?? "half a minute on, half a minute off: what SLPerf has found out is not lost, after " + windows + " times on it is done");
+        Check(windows == 2 && Using == "Graph" && AnyWrong() == null, AnyWrong() ?? "half a minute on, half a minute off: what FeatherLab has found out is not lost, after " + windows + " times on it is done");
         Reload(c => { NoCleanup(c); SetF(c, "RestUnseenPlayers", false); SetF(c, "PlayerAnimationEveryFrames", 1); });
         Run(10);
         Reload(NoCleanup);
@@ -518,9 +518,9 @@ static partial class Harness
 
     static void AskedAhead()
     {
-        Console.WriteLine("== every third frame: a test that asks whether SLPerf is ready");
+        Console.WriteLine("== every third frame: a test that asks whether FeatherLab is ready");
         Found();
-        const string Line = "[INFO] [SLPerf] Players are animated in every third frame from now on";
+        const string Line = "[INFO] [FeatherLab] Players are animated in every third frame from now on";
         Check(Ready() == "Ready.", Ready());
         Run(850);
         Check(Ready() == "Ready." && !Measuring, "a quarter of an hour later: ready, and not measured again");

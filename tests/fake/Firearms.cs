@@ -1,4 +1,4 @@
-// Fake shot queue of the game for the SLPerf harness, part of the fake Assembly-CSharp. Compiled with Roslyn (with
+// Fake shot queue of the game for the FeatherLab harness, part of the fake Assembly-CSharp. Compiled with Roslyn (with
 // optimizations like the game's build) so that TryDequeue's IL has the shape of the game's: the age check compiles to
 // "call ShotBacktrackData.get_Age, ldc.r8 0.2199999988079071, bge.un.s, ldc.i4.1, ret", the branch target starting with
 // "ldarg.0, ldfld OnRequestTimedOut". Names, accessibility and members as in the game (checked against its metadata);

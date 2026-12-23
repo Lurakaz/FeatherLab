@@ -8,7 +8,7 @@ using System.Reflection.PortableExecutable;
 using System.Text;
 
 // print <dll> <type full name> <method> [text]
-// Prints every overload's parameter types and fingerprint: the same text and hash as SLPerf's GameCode.Fingerprint, but
+// Prints every overload's parameter types and fingerprint: the same text and hash as FeatherLab's GameCode.Fingerprint, but
 // from the file's metadata, without loading any of the game's code.
 if (args.Length < 3) { Console.WriteLine("print <dll> <type full name> <method> [text]"); return 2; }
 using var pe = new PEReader(File.OpenRead(args[0]));

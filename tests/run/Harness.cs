@@ -1,4 +1,4 @@
-// Runs the real SLPerf.dll (compiled against the dedicated server's own DLLs, run by Mono like the server does) against stand-ins
+// Runs the real FeatherLab.dll (compiled against the dedicated server's own DLLs, run by Mono like the server does) against stand-ins
 // for LabAPI and the game, frame by frame in simulated time. Updates.cs has the scenarios for the parts that take over the game's work.
 using System;
 using System.Collections.Generic;
@@ -35,7 +35,7 @@ public static partial class Harness
         if (!ok) Failures++;
     }
 
-    static Type T(string name) { return P.GetType("SLPerf." + name, true); }
+    static Type T(string name) { return P.GetType("FeatherLab." + name, true); }
     const BindingFlags All = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance;
 
     static object GetF(object target, string name)
@@ -98,7 +98,7 @@ public static partial class Harness
             }
     }
 
-    /// <summary>What the game's scripts do in each frame, for the scenarios that need it: in Update, before and after SLPerf's, and in LateUpdate.</summary>
+    /// <summary>What the game's scripts do in each frame, for the scenarios that need it: in Update, before and after FeatherLab's, and in LateUpdate.</summary>
     static Action GameUpdate, GameUpdateAfter, GameLate;
     static bool _animated;
 
@@ -110,7 +110,7 @@ public static partial class Harness
         if (GameLate != null) GameLate();
     }
 
-    /// <summary>What a phase already does when SLPerf comes (Mirror's own systems are among them).</summary>
+    /// <summary>What a phase already does when FeatherLab comes (Mirror's own systems are among them).</summary>
     struct FakeWork { }
     struct FakeMirror { }
 
@@ -238,7 +238,7 @@ public static partial class Harness
 #endif
     static bool Managed = ManagedByDefault;
 
-    static void ResetSLPerfStatics()
+    static void ResetFeatherLabStatics()
     {
         SetF(T("ItemHiding"), "_broken", false);
         SetF(T("ItemHiding"), "_namesReady", false);
@@ -340,18 +340,18 @@ public static partial class Harness
     {
         if (Plug != null) { Plug.Disable(); Plug = null; }
         ResetWorld();
-        ResetSLPerfStatics();
+        ResetFeatherLabStatics();
         GameObject.AllBehaviours.Clear();
         if (map) BuildMap();
         if (LoopAtStart != null) LoopAtStart();
         var cfg = NewConfig();
         if (configure != null) configure(cfg);
-        Plug = (Plugin)Activator.CreateInstance(T("SLPerfPlugin"));
+        Plug = (Plugin)Activator.CreateInstance(T("FeatherLabPlugin"));
         SetFile(cfg);
         Plug.LoadConfigs();
         Plug.Enable();
         Transparent = Plug.IsTransparent;
-        Driver = GameObject.AllBehaviours.FirstOrDefault(c => c.GetType().FullName == "SLPerf.Driver");
+        Driver = GameObject.AllBehaviours.FirstOrDefault(c => c.GetType().FullName == "FeatherLab.Driver");
         DriverUpdate = Driver == null ? null : Driver.GetType().GetMethod("Update", All);
         if (startRound) StartRound();
     }
@@ -379,7 +379,7 @@ public static partial class Harness
         Frame(1.0 / 60);
     }
 
-    // SLPerf's static state, as it is when the plugin's DLL has just been loaded.
+    // FeatherLab's static state, as it is when the plugin's DLL has just been loaded.
     static readonly string[] StaticParts = { "PlayerUpdates", "ObjectUpdates", "Patches", "GameCode", "ShotQueue", "FrameClock", "WorkerThreads" };
     static readonly Dictionary<FieldInfo, object> Fresh = new Dictionary<FieldInfo, object>();
 
@@ -460,7 +460,7 @@ public static partial class Harness
     static int[] RemovedBy(string kind) { return (int[])GetF(GetF(Janitor, "Removed"), kind == "items" ? "Items" : "Bodies"); }
     static bool Logged(string part) { return Logger.Lines.Any(l => l.Contains(part)); }
     static int LoggedCount(string part) { return Logger.Lines.Count(l => l.Contains(part)); }
-    static string Status() { return Command(new FakeSender(), "slperf"); }
+    static string Status() { return Command(new FakeSender(), "featherlab"); }
     const string HarmonyAdvice = "shot_queue_timeout_seconds needs Harmony 2";
     const string HarmonyAdvice2 = "fast_object_updates needs Harmony 2";
     const string Version = "1.0.0";
@@ -475,7 +475,7 @@ public static partial class Harness
     static bool LastCommandOk;
     static string Command(ICommandSender sender, params string[] words)
     {
-        var cmd = (ICommand)Activator.CreateInstance(T("SLPerfCommand"));
+        var cmd = (ICommand)Activator.CreateInstance(T("FeatherLabCommand"));
         string response;
         LastCommandOk = cmd.Execute(new ArraySegment<string>(words, 1, words.Length - 1), sender, out response);
         return response;
@@ -493,10 +493,10 @@ public static partial class Harness
 #else
         const string api = "1.1.7";
 #endif
-        Check(Plug.Name == "SLPerf" && Plug.Version.ToString() == Version && Plug.RequiredApiVersion.ToString() == api, "name SLPerf, version " + Version + ", built for LabAPI " + api);
+        Check(Plug.Name == "FeatherLab" && Plug.Version.ToString() == Version && Plug.RequiredApiVersion.ToString() == api, "name FeatherLab, version " + Version + ", built for LabAPI " + api);
         Check(P.GetName().Version.ToString(3) == Version, "the file itself carries the same version (Windows shows that one)");
         Check(!Transparent, "default config without Harmony: body and item cleanup are on, so the plugin does not report itself as transparent");
-        Check(Logged("SLPerf does not report itself as transparent: body or item cleanup is on."), "the startup line says why");
+        Check(Logged("FeatherLab does not report itself as transparent: body or item cleanup is on."), "the startup line says why");
         Check(Driver != null, "frame driver component created");
         Check(ServerEvents.Subscribers == 4 && PlayerEvents.Subscribers == 3, "subscribed to 4 server events and 3 player events");
 #if SL15
@@ -504,7 +504,7 @@ public static partial class Harness
 #else
         const string far = "", gas = "decontamination gas off after 60 s, ";
 #endif
-        Check(Logged("[INFO] [SLPerf] SLPerf " + Version + " enabled: player updates fast, " + far + "object updates fast, idle effects at rest, idle doors at rest, players no enemy is near at rest, " +
+        Check(Logged("[INFO] [FeatherLab] FeatherLab " + Version + " enabled: player updates fast, " + far + "object updates fast, idle effects at rest, idle doors at rest, players no enemy is near at rest, " +
 #if SL15
                      "players animated in every third frame, " +
 #endif
@@ -858,7 +858,7 @@ public static partial class Harness
         Check(a.FakeAmmo + c3.FakeAmmo + distant.FakeAmmo == 140, "no ammo lost or created");
         Check((int)GetF(GetF(Janitor, "Removed"), "Merged") == 1 && RemovedBy("items").Sum() == 0, "counted as merged, not removed");
         Run(60);
-        Check(Logged("[INFO] [SLPerf] Merged 1 ammo box into others."), "console line");
+        Check(Logged("[INFO] [FeatherLab] Merged 1 ammo box into others."), "console line");
 
         Start();
         var p1 = new AmmoPickup(ItemType.Ammo9x19, V(0, 300, 0), 10, true);
@@ -955,7 +955,7 @@ public static partial class Harness
         Check((bool)Call(Drops, "Contains", named) && (bool)Call(Drops, "Contains", split) && DropsCount == 2,
               "DroppedAmmo: the named box and the one at the player's feet are recognised; an event without player or box is ignored");
 
-        // Other pickups, and events without a pickup, are ignored; a pickup created before SLPerf runs is never recognised.
+        // Other pickups, and events without a pickup, are ignored; a pickup created before FeatherLab runs is never recognised.
         Start();
         ServerEvents.RaisePickupCreated(null);
         var gun = new Pickup(ItemType.GunCOM15, ItemCategory.Firearm, V(0, -300, 0), false);
@@ -985,7 +985,7 @@ public static partial class Harness
         PlayerEvents.RaiseDeath(broken);
         Run(0.2);
         Check(DropsCount == 0 && ServerEvents.HandlerErrors == 0 && Logged("ammo drops failed: System.InvalidOperationException: fake broken death event"),
-              "an exception in the event is caught and reported by SLPerf, not by LabAPI");
+              "an exception in the event is caught and reported by FeatherLab, not by LabAPI");
         new AmmoPickup(ItemType.Ammo9x19, V(0, -300, 0), 30, true);
         Run(0.2);
         Check(DropsCount == 1, "later deaths still work");
@@ -997,7 +997,7 @@ public static partial class Harness
     // ---- items hidden beyond the fog ----------------------------------------------------------------------------------
     static object Hiding { get { return GetF(T("Core"), "Hiding"); } }
     static bool Sees(Player p, Pickup x) { return p.FakeConn.observing.Contains(x.Base.FakeIdentity); }
-    static bool Ours { get { return Mirror.NetworkServer.aoi != null && Mirror.NetworkServer.aoi.GetType().FullName == "SLPerf.FogInterest"; } }
+    static bool Ours { get { return Mirror.NetworkServer.aoi != null && Mirror.NetworkServer.aoi.GetType().FullName == "FeatherLab.FogInterest"; } }
     static Pickup Gun(Vector3 pos) { return new Pickup(ItemType.GunAK, ItemCategory.Firearm, pos, false, new GameObject("gun").AddComponent<InventorySystem.Items.Firearms.FirearmPickup>()); }
     static void Die(Player p) { p.FakeRole = RoleTypeId.Spectator; p.FakeTeam = Team.Dead; p.FakeRoleBase = new GameObject("r").AddComponent<FakeBodilessRole>(); }
     static int Duplicates() { return Player.All.Sum(p => p.FakeConn.DuplicateSpawns); }
@@ -1020,7 +1020,7 @@ public static partial class Harness
         Check(Sees(a, near) && Sees(a, mid) && !Sees(a, far) && a.FakeConn.HideMessages == 1, "an item 80 m away is hidden; 30 m and 46 m stay (46 is within 49)");
         var aoiObject = (Component)Mirror.NetworkServer.aoi;
         Check(Ours && !aoiObject.gameObject.FakeActive && Mirror.InterestManagementBase.EnableCalls == 0 && UnityEngine.Object.DontDestroyCalls >= 2,
-              "SLPerf's visibility manager is on an inactive object kept across scenes: Unity never calls its OnEnable (Mirror's would log an error)");
+              "FeatherLab's visibility manager is on an inactive object kept across scenes: Unity never calls its OnEnable (Mirror's would log an error)");
         Check(far.Base.FakeIdentity.observers.Count == 0 && !far.Destroyed, "the item still exists on the server, only this player's game drops it");
 
         a.Pos = V(40, -300, 0);
@@ -1185,7 +1185,7 @@ public static partial class Harness
         Check(Mirror.NetworkServer.RebuildCalls == rebuildsBefore, "while the server changes scenes (every player's game not ready): nothing is rebuilt");
         Mirror.NetworkServer.isLoadingScene = false;
         Mirror.NetworkServer.FakeReady(crowd[0].FakeConn);
-        Check(heap.All(x => Sees(crowd[0], x)) && Duplicates() == 0, "a game that is ready again right after the scene change, before SLPerf looks again, gets every item");
+        Check(heap.All(x => Sees(crowd[0], x)) && Duplicates() == 0, "a game that is ready again right after the scene change, before FeatherLab looks again, gets every item");
         foreach (var p in crowd.Skip(1)) Mirror.NetworkServer.FakeReady(p.FakeConn);
         Run(2);
         Check(heap.Skip(1).All(x => crowd.All(p => !Sees(p, x))) && crowd.All(p => Sees(p, forced)) && Duplicates() == 0, "after the scene change the far items are hidden again");
@@ -1210,8 +1210,8 @@ public static partial class Harness
         var other = new GameObject("other").AddComponent<ForeignInterestManagement>();
         Mirror.NetworkServer.aoi = other;
         Frame(1.0 / 60);
-        Check(ReferenceEquals(Mirror.NetworkServer.aoi, other) && Sees(rp, r80) && Logged("hide_items_beyond_fog stopped until the next restart: something else replaced the server's network visibility manager (now ForeignInterestManagement). The items SLPerf hid are shown again."),
-              "replaced by something else: SLPerf steps back, shows what it hid, and says so");
+        Check(ReferenceEquals(Mirror.NetworkServer.aoi, other) && Sees(rp, r80) && Logged("hide_items_beyond_fog stopped until the next restart: something else replaced the server's network visibility manager (now ForeignInterestManagement). The items FeatherLab hid are shown again."),
+              "replaced by something else: FeatherLab steps back, shows what it hid, and says so");
         Run(1);
         Check(ReferenceEquals(Mirror.NetworkServer.aoi, other) && Sees(rp, r80), "...and does not fight over it");
 
@@ -1226,7 +1226,7 @@ public static partial class Harness
         Check(thrown == null && broken != null && Sees(ep, broken), "an error while Mirror spawns an item: Mirror goes on with the game's own decision");
         Pickup.ThrowOnIdentityPosition = false;
         Frame(1.0 / 60);
-        Check(ReferenceEquals(Mirror.NetworkServer.aoi, GameAoi) && Sees(ep, e80) && Logged("Items are no longer hidden beyond the fog until the next restart: InvalidOperationException. The items SLPerf hid are shown again."),
+        Check(ReferenceEquals(Mirror.NetworkServer.aoi, GameAoi) && Sees(ep, e80) && Logged("Items are no longer hidden beyond the fog until the next restart: InvalidOperationException. The items FeatherLab hid are shown again."),
               "...then hiding turns itself off, the game's manager is back, everything is shown");
         Run(1);
         Check(ReferenceEquals(Mirror.NetworkServer.aoi, GameAoi) && Status().Contains("Items beyond the fog: off until the next restart (it failed, see the console)."), "and stays off");
@@ -1265,7 +1265,7 @@ public static partial class Harness
         spawn();
         players.Add(Human(V(0, -300, 0)));
         Run(1);
-        if (hiding) Check(Ours, "SLPerf decides about items on a server that had no manager");
+        if (hiding) Check(Ours, "FeatherLab decides about items on a server that had no manager");
         spawn();
         players.Add(Human(V(50, -300, 0)));
         Run(0.5);
@@ -1295,7 +1295,7 @@ public static partial class Harness
         Console.WriteLine("== items hidden beyond the fog, on a server without a visibility manager: what else changes");
         string plain = OtherObjects(false), ours = OtherObjects(true);
         Check(plain == ours, "players, doors, toys and so on: every spawn, hide and observer the same as Mirror's own way (" + plain.Split('\n').Length + " steps)");
-        if (plain != ours) Console.WriteLine(plain + "\n---- with SLPerf\n" + ours);
+        if (plain != ours) Console.WriteLine(plain + "\n---- with FeatherLab\n" + ours);
 
         Managed = false;
         Start(NoCleanup);
@@ -1328,7 +1328,7 @@ public static partial class Harness
         var other = new GameObject("other").AddComponent<ForeignInterestManagement>();
         Mirror.NetworkServer.aoi = other;
         Run(1);
-        Check(ReferenceEquals(Mirror.NetworkServer.aoi, other) && Sees(p, far), "a manager that another plugin puts in its place later: SLPerf steps back and shows what it hid");
+        Check(ReferenceEquals(Mirror.NetworkServer.aoi, other) && Sees(p, far), "a manager that another plugin puts in its place later: FeatherLab steps back and shows what it hid");
 
         Managed = ManagedByDefault;
     }
@@ -1336,13 +1336,13 @@ public static partial class Harness
     /// <summary>The variant whose Mirror decides in another way than the real one (NO_TIMESAMPLE in fake/Mirror.cs).</summary>
     static void OtherMirrorTest()
     {
-        Console.WriteLine("== items hidden beyond the fog, on a server without a visibility manager whose Mirror is not the one SLPerf knows");
+        Console.WriteLine("== items hidden beyond the fog, on a server without a visibility manager whose Mirror is not the one FeatherLab knows");
         Managed = false;
         Start(NoCleanup);
         var p = Human(V(0, -300, 0));
         var h80 = Item(V(80, -300, 0));
         Run(1);
-        Check(Mirror.NetworkServer.aoi == null && Sees(p, h80) && Logged("hide_items_beyond_fog is off: Mirror's NetworkServer.RebuildObserversDefault is not the code this SLPerf was written for"),
+        Check(Mirror.NetworkServer.aoi == null && Sees(p, h80) && Logged("hide_items_beyond_fog is off: Mirror's NetworkServer.RebuildObserversDefault is not the code this FeatherLab was written for"),
               "nothing is hidden and nothing changed on the server; the console says why");
         Run(3);
         Check(LoggedCount("hide_items_beyond_fog is off") == 1 && Status().Contains("Items beyond the fog: off until the next restart (Mirror's NetworkServer.RebuildObserversDefault is not"), "once, and the status says it too");
@@ -1563,13 +1563,13 @@ public static partial class Harness
         Start(c => SetF(Sub(c, "Monitor"), "SummaryEveryMinutes", 1));
         Human(V(0, 300, 0));
         Run(70);
-        Check(Logged("[INFO] [SLPerf] Last 1 min 0 s: 60.0 TPS average"), "summary_every_minutes: 1 writes a summary each minute");
+        Check(Logged("[INFO] [FeatherLab] Last 1 min 0 s: 60.0 TPS average"), "summary_every_minutes: 1 writes a summary each minute");
     }
 
     static void Commands()
     {
-        Console.WriteLine("== slperf command");
-        var type = T("SLPerfCommand");
+        Console.WriteLine("== featherlab command");
+        var type = T("FeatherLabCommand");
         var handlers = type.GetCustomAttributesData().Where(a => a.AttributeType == typeof(CommandHandlerAttribute)).Select(a => (Type)a.ConstructorArguments[0].Value).ToList();
         Check(handlers.Contains(typeof(RemoteAdminCommandHandler)) && handlers.Contains(typeof(GameConsoleCommandHandler)) && handlers.Count == 2,
             "registered for Remote Admin and the server console (read the way LabAPI reads it)");
@@ -1578,25 +1578,27 @@ public static partial class Harness
         Human(V(0, 300, 0));
         Run(10);
         string st = Status();
-        Check(LastCommandOk && st.StartsWith("SLPerf " + Version + " (not transparent: body or item cleanup is on)"), "slperf: status");
+        Check(LastCommandOk && st.StartsWith("FeatherLab " + Version + " (not transparent: body or item cleanup is on)"), "featherlab: status");
         Console.WriteLine(string.Join("\n", st.Split('\n').Select(l => "      > " + l).ToArray()));
-        string r = Command(new FakeSender(), "slperf", "sweep");
+        string r = Command(new FakeSender(), "featherlab", "sweep");
         Check(!LastCommandOk && r.Contains("Required permission: FacilityManagement"), "sweep without FacilityManagement: refused");
         int passes = (int)GetF(Janitor, "Passes");
-        r = Command(new FakeSender { Perms = PlayerPermissions.FacilityManagement }, "slperf", "SWEEP");
+        r = Command(new FakeSender { Perms = PlayerPermissions.FacilityManagement }, "featherlab", "SWEEP");
         Frame(1.0 / 60);
         Frame(1.0 / 60);
         Check(LastCommandOk && (int)GetF(Janitor, "Passes") == passes + 1, "sweep with FacilityManagement: a pass runs at once");
         Round.InProgress = false;
-        r = Command(new FakeSender { Perms = PlayerPermissions.FacilityManagement }, "slperf", "sweep");
+        r = Command(new FakeSender { Perms = PlayerPermissions.FacilityManagement }, "featherlab", "sweep");
         Check(!LastCommandOk && r.Contains("No round is in progress"), "sweep with no round: refused");
-        r = Command(new FakeSender(), "slperf", "help");
-        Check(LastCommandOk && r.Contains("slperf sweep"), "help");
-        r = Command(new FakeSender(), "slperf", "bogus");
+        r = Command(new FakeSender(), "featherlab", "help");
+        Check(LastCommandOk && r.Contains("featherlab sweep"), "help");
+        var names = (ICommand)Activator.CreateInstance(T("FeatherLabCommand"));
+        Check(names.Command == "featherlab" && names.Aliases.SequenceEqual(new[] { "fl" }), "its name and its short name");
+        r = Command(new FakeSender(), "featherlab", "bogus");
         Check(!LastCommandOk && r.Contains("Unknown option"), "unknown option: refused with help");
         Plug.Disable();
-        r = Command(new FakeSender(), "slperf");
-        Check(r == "SLPerf is not enabled.", "plugin disabled: says so");
+        r = Command(new FakeSender(), "featherlab");
+        Check(r == "FeatherLab is not enabled.", "plugin disabled: says so");
         Plug = null;
     }
 
@@ -1633,8 +1635,8 @@ public static partial class Harness
         Check(Logged("bodies removed after 300 s, at most 30 bodies,"), "eaten_remove_after_seconds: 0 = like other bodies");
 
         if (Plug != null) { Plug.Disable(); Plug = null; }
-        ResetWorld(); ResetSLPerfStatics(); BuildMap();
-        Plug = (Plugin)Activator.CreateInstance(T("SLPerfPlugin"));
+        ResetWorld(); ResetFeatherLabStatics(); BuildMap();
+        Plug = (Plugin)Activator.CreateInstance(T("FeatherLabPlugin"));
         SetFile(null);
         Plug.LoadConfigs();
         Plug.Enable();
@@ -1647,13 +1649,13 @@ public static partial class Harness
 
         var pt = typeof(Plugin<>).MakeGenericType(T("PerfConfig"));
         Plug.Disable(); Plug = null;
-        ResetWorld(); ResetSLPerfStatics(); BuildMap();
+        ResetWorld(); ResetFeatherLabStatics(); BuildMap();
         pt.GetField("FakeThrow").SetValue(null, true);
-        Plug = (Plugin)Activator.CreateInstance(T("SLPerfPlugin"));
+        Plug = (Plugin)Activator.CreateInstance(T("FeatherLabPlugin"));
         Plug.LoadConfigs();
         pt.GetField("FakeThrow").SetValue(null, false);
         Plug.Enable();
-        Check(Logged("[ERROR] [SLPerf] Could not load config.yml, using the defaults") && Logged("SLPerf " + Version + " enabled"), "config directory failure: error logged, defaults used, plugin still enabled");
+        Check(Logged("[ERROR] [FeatherLab] Could not load config.yml, using the defaults") && Logged("FeatherLab " + Version + " enabled"), "config directory failure: error logged, defaults used, plugin still enabled");
     }
 
     static void Failures_()
@@ -1748,7 +1750,7 @@ public static partial class Harness
         Start(NoCleanup);
         Human(V(0, 300, 0));
         Run(5);
-        Check(DC.FakeStatus == DecontaminationController.DecontaminationStatus.None && DC.StatusSets == 0, "before decontamination: SLPerf changes nothing");
+        Check(DC.FakeStatus == DecontaminationController.DecontaminationStatus.None && DC.StatusSets == 0, "before decontamination: FeatherLab changes nothing");
         Decontamination.Done = true;
         Check(DC.ClientGas, "decontamination finishes: the game switches the gas on");
         Run(1.5);
@@ -1765,8 +1767,8 @@ public static partial class Harness
         Check(n >= 3 && DC.Calls[n - 3] == "text " + LockedText && DC.Calls[n - 2] == "status Disabled" && DC.Calls[n - 1] == "DisableElevators",
             "order: display text, status Disabled, then the elevators locked again (" + string.Join(", ", DC.Calls.Skip(Math.Max(0, n - 3)).ToArray()) + ")");
         Check(DoorEventOpenerExtension.Events.SequenceEqual(new[] { DoorEventOpenerExtension.OpenerEventType.DeconFinish, DoorEventOpenerExtension.OpenerEventType.DeconReset, DoorEventOpenerExtension.OpenerEventType.DeconFinish }),
-            "door events: the game's DeconFinish, DeconReset from the status, DeconFinish again from SLPerf");
-        Check(Logged("[INFO] [SLPerf] Light Containment decontamination gas turned off for everyone"), "console line");
+            "door events: the game's DeconFinish, DeconReset from the status, DeconFinish again from FeatherLab");
+        Check(Logged("[INFO] [FeatherLab] Light Containment decontamination gas turned off for everyone"), "console line");
         Check(Status().Contains("Decontamination gas: off for "), "status shows it is off");
         Check(Transparent, "still transparent: no gameplay change");
         Run(30);
@@ -1779,7 +1781,7 @@ public static partial class Harness
         Check(took >= 0 && took <= 0.3, "a living player gets into Light Containment: decontamination back on within 0.25 s (took " + took.ToString("0.00") + " s)");
         Check(DC.FinishCount == 2 && DC.KillRunning && DC.ClientGas && DC.ElevatorsLocked, "the game's own decontamination finish runs again: effect given, gas on, elevators locked");
         Check(string.IsNullOrEmpty(DC.FakeText) && DC.ClientElevatorDisplay == LockedText, "the display text is handed back to the game (which shows the same text)");
-        Check(Logged("[WARN] [SLPerf] Light Containment decontamination switched back on: a living player is in Light Containment."), "warning logged");
+        Check(Logged("[WARN] [FeatherLab] Light Containment decontamination switched back on: a living player is in Light Containment."), "warning logged");
         intruder.FakeTeam = Team.Dead; intruder.FakeRole = RoleTypeId.Spectator;
         Run(30);
         Check(DC.FakeStatus == DecontaminationController.DecontaminationStatus.Forced, "the delay starts again after switching back on (30 s)");
@@ -1855,13 +1857,13 @@ public static partial class Harness
         Check(DC.StatusSets == sets, "detonation: the game leaves an already Disabled status alone (as its Detonate does)");
         Run(0.5);
         Check(!DC.ElevatorsLocked && !DoorEventOpenerExtension.LczDoorsLocked && string.IsNullOrEmpty(DC.FakeText),
-            "SLPerf completes what the game's detonation does: elevators and doors unlocked, displays handed back");
-        Check(DC.FakeStatus == DecontaminationController.DecontaminationStatus.Disabled && GasState == "Idle", "status stays Disabled; SLPerf stops managing it");
+            "FeatherLab completes what the game's detonation does: elevators and doors unlocked, displays handed back");
+        Check(DC.FakeStatus == DecontaminationController.DecontaminationStatus.Disabled && GasState == "Idle", "status stays Disabled; FeatherLab stops managing it");
         var late = Human(V(0, 300, 0));
         late.Pos = V(5, 0, 5);
         Run(5);
         Check(DC.FakeStatus == DecontaminationController.DecontaminationStatus.Disabled && DC.FinishCount == 1, "after detonation a player in Light Containment does not bring decontamination back (as in the game)");
-        Check(Logged("The Alpha Warhead detonated while SLPerf had the decontamination gas off"), "console line");
+        Check(Logged("The Alpha Warhead detonated while FeatherLab had the decontamination gas off"), "console line");
 
         Start();
         Human(V(0, 300, 0));
@@ -1871,7 +1873,7 @@ public static partial class Harness
         Check(DC.FakeStatus == DecontaminationController.DecontaminationStatus.Disabled, "detonation before the delay: the game itself sets Disabled");
         int calls = DC.Calls.Count;
         Run(70);
-        Check(DC.Calls.Count == calls && GasState == "Idle", "SLPerf touches nothing after that");
+        Check(DC.Calls.Count == calls && GasState == "Idle", "FeatherLab touches nothing after that");
     }
 
     static void GasOthers()
@@ -1883,7 +1885,7 @@ public static partial class Harness
         Run(62);
         Decontamination.Status = DecontaminationController.DecontaminationStatus.None;
         Run(1);
-        Check(GasState == "Idle" && Logged("changed by something else"), "someone sets None while the gas is off: SLPerf leaves it alone");
+        Check(GasState == "Idle" && Logged("changed by something else"), "someone sets None while the gas is off: FeatherLab leaves it alone");
         int sets = DC.StatusSets;
         Run(70);
         Check(DC.StatusSets == sets && DC.FakeStatus == DecontaminationController.DecontaminationStatus.None, "and does nothing more");
@@ -1894,7 +1896,7 @@ public static partial class Harness
         Run(62);
         Decontamination.Status = DecontaminationController.DecontaminationStatus.Forced;
         Run(2);
-        Check(DC.FakeStatus == DecontaminationController.DecontaminationStatus.Forced && GasState == "Watching", "an admin forces decontamination again: SLPerf waits the delay again");
+        Check(DC.FakeStatus == DecontaminationController.DecontaminationStatus.Forced && GasState == "Watching", "an admin forces decontamination again: FeatherLab waits the delay again");
         Run(62);
         Check(DC.FakeStatus == DecontaminationController.DecontaminationStatus.Disabled, "...and turns the gas off again");
 
@@ -1962,7 +1964,7 @@ public static partial class Harness
         Run(30);
         DC.ThrowOnStatus = true;
         Run(32);
-        Check(DC.FakeStatus == DecontaminationController.DecontaminationStatus.Forced && Logged("[ERROR] [SLPerf] Light Containment decontamination could not be switched back on")
+        Check(DC.FakeStatus == DecontaminationController.DecontaminationStatus.Forced && Logged("[ERROR] [FeatherLab] Light Containment decontamination could not be switched back on")
               && Logged("decontamination_gas_off is turned off until the next restart"), "the status cannot be set: nothing changed, error and warning logged");
         DC.ThrowOnStatus = false;
 
@@ -1990,7 +1992,7 @@ public static partial class Harness
         var c = new LightSourceToy(LightShadows.None);
         Run(10);
         Check(a.FakeShadows == LightShadows.None && b.FakeShadows == LightShadows.None && c.FakeShadows == LightShadows.None, "keep_light_toy_shadows: false: their shadows are turned off");
-        Check(Status().Contains("Light toys: 3, 0 casting shadows (keep_light_toy_shadows is false; SLPerf turned off the shadows of 2 lights)."), "status says so");
+        Check(Status().Contains("Light toys: 3, 0 casting shadows (keep_light_toy_shadows is false; FeatherLab turned off the shadows of 2 lights)."), "status says so");
         Start();
         a = new LightSourceToy(LightShadows.Soft);
         b = new LightSourceToy(LightShadows.Hard);
@@ -2015,7 +2017,7 @@ public static partial class Harness
         gone.Destroyed = true;
         Run(6);
         Check(later.FakeShadows == LightShadows.None && gone.FakeShadows == LightShadows.Soft, "a light spawned later is handled within a pass; destroyed toys are skipped");
-        Check(Status().Contains("SLPerf turned off the shadows of 501 lights"), "status");
+        Check(Status().Contains("FeatherLab turned off the shadows of 501 lights"), "status");
         lights[0].FakeShadows = LightShadows.Hard;
         lights[0].ShadowType = LightShadows.Hard;
         Reload(cfg => SetF(cfg, "KeepLightToyShadows", true));
@@ -2075,8 +2077,8 @@ public static partial class Harness
         Check(still.IsStatic && light.IsStatic, "a toy that stood still 30 s is static (light toys too)");
         Check(!moving.IsStatic, "a toy that moves every 2 s never is");
         Check(!wp.IsStatic && !cam.IsStatic, "waypoint and SCP-079 camera toys are never touched");
-        Check(own.IsStatic && AdminToy.StaticSets == 2 && ToysOurs == 2, "a toy its plugin made static is left alone (2 changes, both SLPerf's)");
-        Check(Status().Contains("Admin toys: 6, 3 of them static (2 made static by SLPerf; 3 static ones switched off on the server)."), "status: " + Line(Status(), "Admin toys"));
+        Check(own.IsStatic && AdminToy.StaticSets == 2 && ToysOurs == 2, "a toy its plugin made static is left alone (2 changes, both FeatherLab's)");
+        Check(Status().Contains("Admin toys: 6, 3 of them static (2 made static by FeatherLab; 3 static ones switched off on the server)."), "status: " + Line(Status(), "Admin toys"));
 
         still.FakeTransform.FakePos = V(1, 2, 4);
         double took = RunUntil(() => !still.IsStatic, 1);
@@ -2174,7 +2176,7 @@ public static partial class Harness
         int sets = AdminToy.StaticSets;
         Reload(c => SetF(c, "StaticToysAfterSeconds", 0));
         Run(1);
-        Check(!r1.IsStatic && !r2.IsStatic && r3.IsStatic && AdminToy.StaticSets == sets + 2, "set to 0 by a reload: SLPerf's static toys are non-static again, others untouched");
+        Check(!r1.IsStatic && !r2.IsStatic && r3.IsStatic && AdminToy.StaticSets == sets + 2, "set to 0 by a reload: FeatherLab's static toys are non-static again, others untouched");
         Check(Logged("2 admin toys made non-static again."), "logged");
         Run(40);
         Check(!r1.IsStatic && Status().Contains("static_toys_after_seconds is 0, so toys that stand still stay non-static"), "0: nothing made static; status says so");
@@ -2183,7 +2185,7 @@ public static partial class Harness
         Check(r1.IsStatic && r2.IsStatic, "turned on again by a reload");
         Plug.Disable();
         Plug = null;
-        Check(!r1.IsStatic && !r2.IsStatic && r3.IsStatic, "plugin disabled: SLPerf's static toys are non-static again");
+        Check(!r1.IsStatic && !r2.IsStatic && r3.IsStatic, "plugin disabled: FeatherLab's static toys are non-static again");
 
         Start(c => SetF(c, "StaticToysAfterSeconds", 0));
         var z = new AdminToy();
@@ -2294,9 +2296,9 @@ public static partial class Harness
         Console.WriteLine("== shot queue timeout without Harmony");
         Start(NoCleanup);
         Check(Transparent, "transparent: the timeout cannot be applied");
-        Check(Logged("[WARN] [SLPerf] shot_queue_timeout_seconds needs Harmony 2, and this server has not loaded it. Put 0Harmony.dll (Harmony 2) in LabAPI's dependencies folder"), "advice logged");
+        Check(Logged("[WARN] [FeatherLab] shot_queue_timeout_seconds needs Harmony 2, and this server has not loaded it. Put 0Harmony.dll (Harmony 2) in LabAPI's dependencies folder"), "advice logged");
         Check(Status().Contains("Shot queue timeout: not applied: Harmony is not installed."), "status says so");
-        Check(!AppDomain.CurrentDomain.GetAssemblies().Any(a => a.GetName().Name == "0Harmony"), "SLPerf did not load any Harmony itself");
+        Check(!AppDomain.CurrentDomain.GetAssemblies().Any(a => a.GetName().Name == "0Harmony"), "FeatherLab did not load any Harmony itself");
 
         Start(c => { NoCleanup(c); SetF(c, "ShotQueueTimeoutSeconds", 0f); });
         Check(Transparent && !Logged(HarmonyAdvice) && Status().Contains("Shot queue timeout: off (the game's 0.22 s)."), "0: no advice, the game's own timeout");
@@ -2312,17 +2314,17 @@ public static partial class Harness
     {
         Console.WriteLine("== transparency asked before the plugin is enabled");
         if (Plug != null) { Plug.Disable(); Plug = null; }
-        ResetWorld(); ResetSLPerfStatics(); BuildMap();
+        ResetWorld(); ResetFeatherLabStatics(); BuildMap();
         var cfg = NewConfig();
-        Plug = (Plugin)Activator.CreateInstance(T("SLPerfPlugin"));
+        Plug = (Plugin)Activator.CreateInstance(T("FeatherLabPlugin"));
         SetFile(cfg);
         Plug.LoadConfigs();
         bool early = Plug.IsTransparent;
         Plug.Enable();
-        Driver = GameObject.AllBehaviours.FirstOrDefault(c => c.GetType().FullName == "SLPerf.Driver" && !c.FakeDestroyed);
+        Driver = GameObject.AllBehaviours.FirstOrDefault(c => c.GetType().FullName == "FeatherLab.Driver" && !c.FakeDestroyed);
         DriverUpdate = Driver == null ? null : Driver.GetType().GetMethod("Update", All);
         Check(early && Plug.IsTransparent, "answered transparent before Enable, and keeps to it");
-        Check(Logged("LabAPI was told SLPerf is transparent before it was enabled, so they stay off until the next restart"), "warning about body and item cleanup");
+        Check(Logged("LabAPI was told FeatherLab is transparent before it was enabled, so they stay off until the next restart"), "warning about body and item cleanup");
         StartRound();
         var ammo = Item(V(0, -300, 0), ItemType.Ammo9x19, ItemCategory.Ammo, true);
         Run(700);
@@ -2375,11 +2377,11 @@ public static partial class Harness
     {
         Console.WriteLine("== shot queue timeout with Harmony 2 installed (fake 0Harmony " + HarmonyType.Assembly.GetName().Version + ", loaded from bytes like LabAPI does)");
         var bound = T("ShotQueueTranspiler").GetMethod("Transpiler").GetParameters()[0].ParameterType.GetGenericArguments()[0];
-        Check(bound.Assembly == HarmonyType.Assembly, "SLPerf's transpiler binds to the loaded Harmony whatever its version (compiled against 0.0.0.0)");
+        Check(bound.Assembly == HarmonyType.Assembly, "FeatherLab's transpiler binds to the loaded Harmony whatever its version (compiled against 0.0.0.0)");
         Start(NoCleanup);
         MethodInfo data = TryDequeueOf(typeof(ShotBacktrackData)), request = TryDequeueOf(ShotRequestType);
-        Check(!Transparent, "the timeout is in effect: SLPerf does not report itself as transparent");
-        Check(Logged("SLPerf does not report itself as transparent: the shot queue timeout is in effect."), "startup line says why");
+        Check(!Transparent, "the timeout is in effect: FeatherLab does not report itself as transparent");
+        Check(Logged("FeatherLab does not report itself as transparent: the shot queue timeout is in effect."), "startup line says why");
         Check(TranspilersOn(data) == 1 && TranspilersOn(request) == 1, "both instantiations of FullAutoShotsQueue<T>.TryDequeue patched (ShotBacktrackData and AutomaticActionModule.ShotRequest)");
         var changes = Changes(data);
         Check(changes.Count == 1 && changes[0].EndsWith("ldc.r8 0.2199999988079071 -> ldc.r8 2.5"), "exactly one instruction changed: the 0.22 constant, now 2.5 (" + string.Join("; ", changes.ToArray()) + ")");
@@ -2401,7 +2403,7 @@ public static partial class Harness
         Reload(c => SetF(c, "ShotQueueTimeoutSeconds", 1f));
         Check(TranspilersOn(data) == 1 && Changes(data)[0].EndsWith("-> ldc.r8 1") && Status().Contains("Shot queue timeout: 1 s"), "reloaded to 1: patched again with 1 s");
         Reload(c => SetF(c, "ShotQueueTimeoutSeconds", 0f));
-        Check(TranspilersOn(data) == 0 && TranspilersOn(request) == 0 && Changes(data).Count == 0, "reloaded to 0: SLPerf's patch removed (the method is the game's again)");
+        Check(TranspilersOn(data) == 0 && TranspilersOn(request) == 0 && Changes(data).Count == 0, "reloaded to 0: FeatherLab's patch removed (the method is the game's again)");
         Check(Status().Contains("Shot queue timeout: off (the game's 0.22 s)."), "status");
         Reload(c => SetF(c, "ShotQueueTimeoutSeconds", 2.5f));
         Check(TranspilersOn(data) == 1, "back to 2.5: allowed, the server was flagged non-transparent at startup");
@@ -2422,8 +2424,8 @@ public static partial class Harness
         Check(TranspilersOn(data) == 1, "then the timeout can be turned on by a reload");
 
         if (Plug != null) { Plug.Disable(); Plug = null; }
-        ResetWorld(); ResetSLPerfStatics(); BuildMap();
-        Plug = (Plugin)Activator.CreateInstance(T("SLPerfPlugin"));
+        ResetWorld(); ResetFeatherLabStatics(); BuildMap();
+        Plug = (Plugin)Activator.CreateInstance(T("FeatherLabPlugin"));
         SetFile(NewConfig());
         Plug.LoadConfigs();
         bool early = Plug.IsTransparent;
@@ -2439,7 +2441,7 @@ public static partial class Harness
         Console.WriteLine("== shot queue timeout: the game's code is not as expected (queue compiled without optimizations)");
         Start(NoCleanup);
         MethodInfo data = TryDequeueOf(typeof(ShotBacktrackData));
-        Check(TranspilersOn(data) == 0 && TranspilersOn(TryDequeueOf(ShotRequestType)) == 0, "nothing patched: SLPerf took its patch off again");
+        Check(TranspilersOn(data) == 0 && TranspilersOn(TryDequeueOf(ShotRequestType)) == 0, "nothing patched: FeatherLab took its patch off again");
         Check(Logged("the game's code is not as expected (0 shot age checks instead of 1)"), "warning says why");
         Check(Transparent && Logged("Shots keep the game's 0.22 s timeout."), "transparent (nothing in effect); shots keep the game's timeout");
         string st = Status();

@@ -1,4 +1,4 @@
-// Scenarios for job_worker_threads: whether SLPerf finds out what a number of worker threads costs a server, and what it does with
+// Scenarios for job_worker_threads: whether FeatherLab finds out what a number of worker threads costs a server, and what it does with
 // the answer. How long the main thread works and how much processor time the other threads use is each scenario's.
 using System;
 using System.Collections.Generic;
@@ -16,7 +16,7 @@ static partial class Harness
     static bool WorkersMeasuring { get { return (bool)GetF(Workers, "Measuring"); } }
     static string WorkersLine { get { return Line(Status(), "Worker threads"); } }
 
-    static string Ready() { return Command(new FakeSender { Perms = (PlayerPermissions)~0UL }, "slperf", "ready"); }
+    static string Ready() { return Command(new FakeSender { Perms = (PlayerPermissions)~0UL }, "featherlab", "ready"); }
 
     /// <summary>The processor's threads in the next world.</summary>
     static int Threads = 4;
@@ -71,7 +71,7 @@ static partial class Harness
         Machine(5, 5.01, 8, 3);
         People(4);
         Run(20);
-        Check(JobsUtility.FakeCount == 27 && JobsUtility.FakeSets == 0 && WorkersLine == "Worker threads: 27 of Unity's 27 until 6 players are there: then SLPerf measures whether the server needs them all.", WorkersLine);
+        Check(JobsUtility.FakeCount == 27 && JobsUtility.FakeSets == 0 && WorkersLine == "Worker threads: 27 of Unity's 27 until 6 players are there: then FeatherLab measures whether the server needs them all.", WorkersLine);
         Check(Ready() == "Ready.", "4 players: nothing to wait for");
         People(4);
         Run(1.1);
@@ -82,21 +82,21 @@ static partial class Harness
         Check(seen.SetEquals(new[] { 27, 4 }), "both numbers take turns");
         double took = RunUntil(() => WorkersMeasured, 60);
         const string With8 = "with 4 instead of 27 and 8 players the main thread works 5.01 instead of 5.00 ms per frame, and the whole server needs 0.48 instead of 0.78 processor cores";
-        Check(took > 0 && took < 40 && JobsUtility.FakeCount == 4 && LoggedCount("[INFO] [SLPerf] Worker threads: the server does as well with 4 of Unity's 27, the others rest from now on (" + With8 + ").") == 1,
+        Check(took > 0 && took < 40 && JobsUtility.FakeCount == 4 && LoggedCount("[INFO] [FeatherLab] Worker threads: the server does as well with 4 of Unity's 27, the others rest from now on (" + With8 + ").") == 1,
               "after " + N(took + 3.1, "0") + " s: the main thread is as fast with 4, and the server needs less processor time: the others rest");
         Check(WorkersLine == "Worker threads: 4 of Unity's 27 (" + With8 + ").", WorkersLine);
         Check(Ready() == "Ready.", Ready());
         int sets = JobsUtility.FakeSets;
         Run(120);
         Check(JobsUtility.FakeSets == sets && JobsUtility.FakeCount == 4, "nothing more is tried while the server has the same to do");
-        Command(new FakeSender { Perms = (PlayerPermissions)~0UL }, "slperf", "set", "job_worker_threads", "0");
+        Command(new FakeSender { Perms = (PlayerPermissions)~0UL }, "featherlab", "set", "job_worker_threads", "0");
         Run(0.1);
         Check(JobsUtility.FakeCount == 27 && WorkersLine == "Worker threads: Unity's own number (job_worker_threads is 0).", "turned off: Unity's own number again");
-        Command(new FakeSender { Perms = (PlayerPermissions)~0UL }, "slperf", "set", "job_worker_threads", "-1");
+        Command(new FakeSender { Perms = (PlayerPermissions)~0UL }, "featherlab", "set", "job_worker_threads", "-1");
         Run(0.1);
         Check(JobsUtility.FakeCount == 4 && !WorkersMeasuring, "and on again: the answer is still known");
 
-        // Half as much again to do is measured again. Who asks whether SLPerf is ready does not get it a few seconds later.
+        // Half as much again to do is measured again. Who asks whether FeatherLab is ready does not get it a few seconds later.
         const string Soon = "Not yet: about to measure how many worker threads the server needs.";
         _load = 0.3;
         Run(60);
@@ -118,7 +118,7 @@ static partial class Harness
         double again = RunUntil(() => WorkersMeasuring, 60);
         Check(again > 1 && again < 30, "much more to do than ever: measured again (" + N(again, "0") + " s later)");
         RunUntil(() => !WorkersMeasuring, 60);
-        Check(JobsUtility.FakeCount == 27 && LoggedCount("[INFO] [SLPerf] Worker threads: all of Unity's 27 stay in use (with 4 instead of 27 and 8 players the main thread works 15.68 instead of 14.00 ms per frame, and the whole server needs 1.44 instead of 2.19 processor cores).") == 1,
+        Check(JobsUtility.FakeCount == 27 && LoggedCount("[INFO] [FeatherLab] Worker threads: all of Unity's 27 stay in use (with 4 instead of 27 and 8 players the main thread works 15.68 instead of 14.00 ms per frame, and the whole server needs 1.44 instead of 2.19 processor cores).") == 1,
               "then the main thread is slower with 4: all of them again");
         _load = 1;
         Run(120);
@@ -169,7 +169,7 @@ static partial class Harness
         Run(2);
         Check(JobsUtility.FakeCount == 8 && LoggedCount("job_worker_threads is off until the next restart: something else set the number of worker threads to 8.") == 1 && WorkersLine.Contains("Unity's own number (something else set"), "another plugin sets a number of its own: that one stays, with one warning");
         Plug.Disable(); Plug = null;
-        Check(JobsUtility.FakeCount == 8, "also when SLPerf is disabled");
+        Check(JobsUtility.FakeCount == 8, "also when FeatherLab is disabled");
         LoopAtStart = () => { BuildLoop(); ServerStatic.FakeDedicated = false; };
         StartOn(28, OnlyWorkers);
         LoopAtStart = BuildLoop;

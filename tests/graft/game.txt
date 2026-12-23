@@ -1,4 +1,4 @@
-# The methods SLPerf takes the place of or relies on, and what they call (see Graft.cs). GAME is Assembly-CSharp for 14.2 and
+# The methods FeatherLab takes the place of or relies on, and what they call (see Graft.cs). GAME is Assembly-CSharp for 14.2 and
 # Northwood.SCPSL for 15.0; lines with 15 at the end are only for 15.0.
 GAME PlayerRoles.FirstPersonControl.NetworkMessages.FpcServerPositionDistributor WriteAll
 GAME PlayerRoles.FirstPersonControl.NetworkMessages.FpcServerPositionDistributor GetVisibleRole

@@ -1,5 +1,5 @@
-// verify.exe <SLPerf.dll> <the server's SCPSL_Data/Managed> [more folders to look for missing assemblies in]
-// Whether every method SLPerf checks at run time is, in this server's files, the one SLPerf was written for. Run it with Mono after a
+// verify.exe <FeatherLab.dll> <the server's SCPSL_Data/Managed> [more folders to look for missing assemblies in]
+// Whether every method FeatherLab checks at run time is, in this server's files, the one FeatherLab was written for. Run it with Mono after a
 // game update; it says which parts would stay off.
 using System;
 using System.Collections.Generic;
@@ -23,8 +23,8 @@ static class Verify
             string file = a.Skip(1).Select(d => Path.Combine(Path.GetFullPath(d), name + ".dll")).FirstOrDefault(File.Exists);
             return loaded ?? (file == null ? null : Assembly.LoadFrom(file));
         };
-        Assembly slperf = Assembly.LoadFrom(plugin);
-        Type gameCode = slperf.GetType("SLPerf.GameCode", true), expected = slperf.GetType("SLPerf.GameCode+Expected", true);
+        Assembly featherlab = Assembly.LoadFrom(plugin);
+        Type gameCode = featherlab.GetType("FeatherLab.GameCode", true), expected = featherlab.GetType("FeatherLab.GameCode+Expected", true);
         MethodInfo verify = gameCode.GetMethod("Verify", All);
         int checkedMethods = 0, wrong = 0;
         foreach (TypeDefinition type in ModuleDefinition.ReadModule(plugin).Types.SelectMany(Nested))

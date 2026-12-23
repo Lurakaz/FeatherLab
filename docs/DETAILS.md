@@ -1,6 +1,6 @@
-# How SLPerf works
+# How FeatherLab works
 
-The [README](../README.md) says what SLPerf does and how to install it, and [SETTINGS.md](SETTINGS.md) has every setting. This page
+The [README](../README.md) says what FeatherLab does and how to install it, and [SETTINGS.md](SETTINGS.md) has every setting. This page
 says how each part works, and what was left out on purpose. What it says about the game was read from the game's own code and
 files, 14.2 and 15.0.
 
@@ -9,27 +9,27 @@ files, 14.2 and 15.0.
 All of them follow the same rules. Before such a part starts, it compares the code of every method it relies on with a
 fingerprint of the code it was written for (after a game update that changed one of them, the part stays off), and looks
 for other plugins' Harmony patches on them. It keeps looking while it runs. When anything is wrong, the game's own code
-does the work, as without SLPerf, and the console says so once. Two plugins' patches it knows and works with: CedMod's and
+does the work, as without FeatherLab, and the console says so once. Two plugins' patches it knows and works with: CedMod's and
 EXILED's ([below](#together-with-cedmod-and-exiled)).
 
 **Player updates** (`fast_player_updates`). On every tick the server sends every player the position, view direction and
 state of every other player they can see, and tells their game which role each of the others has. The game works this out
 pair by pair (`FpcServerPositionDistributor`): with 40 players 1,560 times per tick, sixty ticks a second. Most of what it
-works out for a pair belongs to one player only: their role, team, effects, position, how they move. SLPerf reads that
+works out for a pair belongs to one player only: their role, team, effects, position, how they move. FeatherLab reads that
 once per player and tick, asks the game's visibility rules once per pair, and writes the message in the same format, in
 the same order.
 
 - It changes nothing about who is seen: the rules are the game's own, plugins' events (`ValidatedVisibility`, role
   spoofing) are raised as before and their answers used.
 - In every tick it picks one pair at random and compares what it wrote with what the game's own methods say. Three
-  differences, or three errors, and the game takes over until the next restart. `slperf` shows how many pairs were
+  differences, or three errors, and the game takes over until the next restart. `featherlab` shows how many pairs were
   compared.
 - It sits in Mirror's place for the message's writer, so it needs no Harmony.
 
 **Far players on 15.0** (`hide_far_players`). To hear someone on the radio, a player's game must know the speaker. 15.0
 solves that by keeping every human within radio range on every player's game, whole, even behind ten walls and even for
 players without a radio. Every one of them has a model with animations and sounds that those games update in every frame.
-14.2 only keeps humans within 50 m or in sight. SLPerf uses 14.2's rule again, with a distance of 40 m:
+14.2 only keeps humans within 50 m or in sight. FeatherLab uses 14.2's rule again, with a distance of 40 m:
 
 - A human is on a player's game within `far_player_distance` (40 m), in sight, while they are on a phone call with the
   player, and while they talk on the radio or intercom and 20 s after.
@@ -39,9 +39,9 @@ players without a radio. Every one of them has a model with animations and sound
   the limit.
 - **Whoever holds a gun stays** for everyone who could hear it: the server sends a shot to everyone within the gun's range
   and 20 m more, together with the shooter's position, and a player's game only uses that position for a shooter whose role
-  it knows. SLPerf looks at the gun with its attachments and adds 10 m for movement, and keeps the player for 20 s after the
+  it knows. FeatherLab looks at the gun with its attachments and adds 10 m for movement, and keeps the player for 20 s after the
   gun is put away.
-- When a hidden player starts to talk, SLPerf sends that player's role right before the first piece of voice, on the same
+- When a hidden player starts to talk, FeatherLab sends that player's role right before the first piece of voice, on the same
   ordered channel, so the listener's game knows the speaker when the voice arrives.
 - At most one player is hidden from and one shown to each player per tick, so nobody's game has to make many models at
   once. Someone who comes into sight or range is shown by the game's own rule, at once.
@@ -49,7 +49,7 @@ players without a radio. Every one of them has a model with animations and sound
 - `hide_far_players_from_radio_users: false` leaves players with a working radio out of it.
 
 **Object updates** (`fast_object_updates`, needs Harmony). Mirror asks for every connected player and every object that
-player's game has, in every frame, whether a part of the object changed (`NetworkServer.BroadcastToConnection`). SLPerf
+player's game has, in every frame, whether a part of the object changed (`NetworkServer.BroadcastToConnection`). FeatherLab
 keeps one list with the parts of all objects, looks through it once per frame, and then goes through only the changed ones
 for each player. Each of those is written and sent by Mirror's own code. The gain grows with players times objects: large on
 full servers with map plugins, small on an empty one.
@@ -60,14 +60,14 @@ full servers with map plugins, small on an empty one.
   well, another player's things each time. Whatever is found that way and was not in the list goes to everybody in the same
   frame. After the third time the list is read anew in every frame, or, if Mirror's own list did not have it either, Mirror
   does the whole work again.
-- An object that was destroyed behind Mirror's back is reported by Mirror itself, as without SLPerf.
+- An object that was destroyed behind Mirror's back is reported by Mirror itself, as without FeatherLab.
 
 **Status effects** (`rest_idle_effects`). Every player has one component per effect of the game (61 on 15.0), and Unity
-calls each of them in every frame only for it to find that its effect is off. SLPerf disables those components on the
+calls each of them in every frame only for it to find that its effect is off. FeatherLab disables those components on the
 server and enables one in the very moment the game gives its effect an intensity. A player's effects are left alone for the
 first three seconds.
 
-Effects with per-frame code of their own are left alone, but for six whose code SLPerf knows (it compares it like all other
+Effects with per-frame code of their own are left alone, but for six whose code FeatherLab knows (it compares it like all other
 code it relies on) to do nothing while the effect is off:
 
 - **Amnesia, fade and SCP-1853**: nothing at all.
@@ -81,44 +81,44 @@ They are looked at once a second, so if a plugin gives one of them a time while 
 ## Together with CedMod and EXILED
 
 Both change the same method of the game, the loop that works out who gets whose position (`FpcServerPositionDistributor.WriteAll`),
-which is what SLPerf's player updates replace.
+which is what FeatherLab's player updates replace.
 
 - **CedMod** does the whole message itself. Its wallhack protection leaves out the players nobody could see: for every player
   in range it looks at rooms, noises and lines of sight.
 - **EXILED** adds its ghost mode (players who are invisible to everybody or to some) and its fake roles.
 
-SLPerf looks once a second at who has patched that method. If it is only these two, it shares the work with them:
+FeatherLab looks once a second at who has patched that method. If it is only these two, it shares the work with them:
 
-1. **What the game's own rules hide is SLPerf's.** Neither plugin has a say there: CedMod's checks begin where the game's end, and
-   ghost mode only ever hides players. With CedMod, what SCPs (but not SCP-106), spectators and Overwatch see is SLPerf's too,
+1. **What the game's own rules hide is FeatherLab's.** Neither plugin has a say there: CedMod's checks begin where the game's end, and
+   ghost mode only ever hides players. With CedMod, what SCPs (but not SCP-106), spectators and Overwatch see is FeatherLab's too,
    because CedMod does not check it.
 2. **Everything else is theirs.** The patched method does it, with their code in it, and with only those players in its loop. A
-   small Harmony patch of SLPerf's puts that list in the place of the list of all players, there and nowhere else.
-3. **It is checked.** Once per tick the patched method also works out one pair that SLPerf did. Three differences, and the whole
+   small Harmony patch of FeatherLab's puts that list in the place of the list of all players, there and nowhere else.
+3. **It is checked.** Once per tick the patched method also works out one pair that FeatherLab did. Three differences, and the whole
    work is theirs again.
 
 It was tested with the patches of CedMod 3.4.33 and EXILED 9.15.3 on 14.2, and of CedMod 3.4.35 and EXILED 10.0.0-beta1 on
-15.0. In the tests, on random servers, SLPerf did 84% of the pairs next to CedMod and 68% next to EXILED, and every player got the
-same positions and roles as without SLPerf. `hide_far_players` works with both. With CedMod a far player who starts to talk is
+15.0. In the tests, on random servers, FeatherLab did 84% of the pairs next to CedMod and 68% next to EXILED, and every player got the
+same positions and roles as without FeatherLab. `hide_far_players` works with both. With CedMod a far player who starts to talk is
 brought back one step earlier, because CedMod checks a voice before the game does.
 
 EXILED also changes how status effects are given, and on 14.2 it keeps a stalking SCP-106 out of SCP-244's fog;
-`rest_idle_effects` works with both. Its patch for friendly fire of single players means that SLPerf cannot know who may hurt
+`rest_idle_effects` works with both. Its patch for friendly fire of single players means that FeatherLab cannot know who may hurt
 whom, so for `rest_unseen_players` everybody counts as an enemy there: a human only rests while nobody at all is near.
 
-If another plugin patches a method SLPerf relies on, the part that needs it stays off, and the console says which plugin it is.
+If another plugin patches a method FeatherLab relies on, the part that needs it stays off, and the console says which plugin it is.
 
 ## What rests on the server
 
 A dedicated server has no screen, and nobody sees its own copy of the game. It still animates that copy: every door, every
 locker, every player. These parts use the switches the game itself uses, and give everything back when they are turned off,
-when SLPerf is disabled, or when something is not as expected.
+when FeatherLab is disabled, or when something is not as expected.
 
 **Doors and lockers** (`rest_idle_doors`). A map has about 400 animated doors, gates, lockers and blast doors, and all of
 them are set to be animated always. So the server works out the pose of every one of them in every frame, the same pose
 again, for as long as it runs, with or without players.
 
-- SLPerf switches the animation of one off once its state has not changed for 10 seconds and none of its parts moved in five
+- FeatherLab switches the animation of one off once its state has not changed for 10 seconds and none of its parts moved in five
   looks in a row, about a second apart. It stays exactly as it stands: its parts, its colliders and what the game reads from
   them do not change by not being worked out again.
 - The state of each one (open, being pried, destroyed) is looked at twice in every frame: in the scripts' Update, where the
@@ -153,7 +153,7 @@ this is sent.
 
 *How an animation is left out of a frame* (15.0). The game itself switches an animator off and on again, when SCP-953 holds
 somebody. That costs about 0.06 ms of the main thread every time an animator is switched on, twice what a frame without the
-animation saves there. For a player who rests that does not matter, for one who is left out of two frames in three it does. SLPerf
+animation saves there. For a player who rests that does not matter, for one who is left out of two frames in three it does. FeatherLab
 knows two more ways, stopping the animator's playable graph and letting Unity cull it (nobody sees anything on a dedicated
 server), and does not trust any of the three:
 
@@ -162,13 +162,13 @@ server), and does not trust any of the three:
    must turn in the frames in which the animation is worked out, and Unity must not log warnings about it. A way that fails
    with three players in a row is not used until the next restart. The way in use is checked again every five minutes.
    Resting is the first of the three ways, only for longer: if that one fails, nobody rests either.
-2. **What does it save here?** Once 6 humans are awake, SLPerf animates everybody in every frame and at the lower rate in
+2. **What does it save here?** Once 6 humans are awake, FeatherLab animates everybody in every frame and at the lower rate in
    turns, in each of the ways that work, a few frames each, and compares how long the main thread is busy with the whole
    frame. That takes 20 to 80 seconds. The best way is used. If even that one costs the main thread more than a hundredth of
    a frame, none is, and the console says so: `Players stay animated in every frame: leaving frames out saves nothing on
    this server`. It is measured again after half an hour, and with twice as many players.
 
-Until both are known, everybody but the resting is animated in every frame, as in the game. `slperf` shows what was measured.
+Until both are known, everybody but the resting is animated in every frame, as in the game. `featherlab` shows what was measured.
 
 **Looks** (`skip_server_visuals`). What the server does only for eyes that are not there:
 
@@ -176,14 +176,14 @@ Until both are known, everybody but the resting is animated in every frame, as i
   [below](#bodies-and-toys-on-players-games).
 - **Players' models**: hands, heads and clothes have skeletons of their own, and the game copies the place of every bone of
   the real skeleton onto them (49 for a Class-D, 43 for a scientist, 5 for guards and NTF; up to 5 more for armor on 15.0).
-  SLPerf looks at what hangs on each copied bone and leaves the game exactly those with something other than looks (15.0's
+  FeatherLab looks at what hangs on each copied bone and leaves the game exactly those with something other than looks (15.0's
   Class-D and scientists have hit boxes on 4 and 2 of them). The part that makes NTF glow in the dark is off.
 - **Skins that are kept up to date unseen**: on most models Unity only works a skin out while a camera sees it. The COM-15, the
-  shotgun, the A7, SCP-106, SCP-096 and heavy armor are set to do it always. SLPerf sets them to what all others do.
+  shotgun, the A7, SCP-106, SCP-096 and heavy armor are set to do it always. FeatherLab sets them to what all others do.
 - **The map's screens**: the text on doors, elevators and consoles is on a few hundred canvases, and Unity looks at the place and
   size of every one in every frame. They are off on the server.
 - **Turning parts of the map**: fans and turning warning lights, which a script turns a little further in every frame. Only
-  those with nothing but looks on them: whatever has a collider or a script SLPerf does not know keeps turning.
+  those with nothing but looks on them: whatever has a collider or a script FeatherLab does not know keeps turning.
 - **Players' screen effects**: five parts of every player that wait for a camera to show something on.
 
 The map is gone through two seconds after the server began to wait for players, a little per frame. The animated screens
@@ -196,20 +196,20 @@ physics) it hands to worker threads, one for every thread of the processor but o
 however small, and look for more for a while before they sleep again. On a processor with many threads that is a lot of waking
 for little work, and servers that share a machine get in each other's way with it.
 
-- Once 6 players are there, SLPerf measures what the server does with all of them and with only 4, in turns, a few frames each,
+- Once 6 players are there, FeatherLab measures what the server does with all of them and with only 4, in turns, a few frames each,
   for about 10 to 40 seconds.
 - The 4 are used if the main thread is not busy for longer (up to a hundredth is let through), and either it is faster or the
-  whole server needs at least 3% less processor time. Otherwise all of them stay. The console and `slperf` say what was measured.
+  whole server needs at least 3% less processor time. Otherwise all of them stay. The console and `featherlab` say what was measured.
 - It is measured again when the server is half as busy again as it was then, so the answer is always that of its busiest time.
 - The switch is Unity's own, meant for servers that share a machine (`JobsUtility.JobWorkerCount`). The game never touches it. It
-  goes back when the setting is off or SLPerf is disabled, and if another plugin sets it, SLPerf leaves it alone.
+  goes back when the setting is off or FeatherLab is disabled, and if another plugin sets it, FeatherLab leaves it alone.
 - `0` keeps Unity's own number, `1` or more is a number of your choice. With 5 worker threads or fewer there is nothing to do.
 
 ## Bodies and toys on players' games
 
 **Frozen bodies** (`freeze_bodies_after_seconds`, default 5). A body is a dozen rigid bodies and joints that every
 player's game simulates for as long as the body exists. The game has a "ragdoll freeze" video setting for that, off unless
-a player turns it on. SLPerf sends the game's own freeze call for a body:
+a player turns it on. FeatherLab sends the game's own freeze call for a body:
 
 - once it has existed 5 s and the server's copy lies still at two looks one second apart, or after twice as long if it
   never lies still (a body stuck in a wall shakes forever, which costs the most);
@@ -228,9 +228,9 @@ tells every skin of it to update even while no camera sees it (`AutoHumanRagdoll
 game that is harmless: the game's culling switches bodies out of view off. A dedicated server has no culling and no graphics
 card, so Unity works out every point of every body's skin on the server's main thread, in every frame, as long as the body
 exists. In a test on 15.0 that was about 0.3 ms per body and frame on a fast PC. With 60 bodies the server fell to 50 TPS. With
-SLPerf it had 60 again, and its main thread went from 99% to 14%.
+FeatherLab it had 60 again, and its main thread went from 99% to 14%.
 
-SLPerf switches the renderers of those copies off when a body appears, and looks again 2 and 6 seconds later (SCP-3114's
+FeatherLab switches the renderers of those copies off when a body appears, and looks again 2 and 6 seconds later (SCP-3114's
 victims get a second model, and some death animations change renderers). Nothing on the server uses them. Physics, hits and
 everything SCPs do with bodies stay as they are, and players' games have copies of their own. It only does this on a dedicated
 server, and turning it off switches everything on again.
@@ -239,24 +239,24 @@ server, and turning it off switches everything on again.
 lights, text and so on. For every toy that is not static, the server reads its position, rotation and scale in every frame
 to see whether they changed, and every player's game writes them into the toy again in every frame, even when nothing
 moved (`AdminToyBase.LateUpdate`). A static toy skips both. LabAPI's own documentation asks plugins to make as many toys
-static as they can; many do not. SLPerf does it for them:
+static as they can; many do not. FeatherLab does it for them:
 
 - It looks at every toy about ten times a second (less often beyond about 6,000 toys), at its scale and parent at every third
   look. A toy whose position, rotation, scale and parent have not changed for 10 seconds is made static. Toys with slow
   movement smoothing wait until every player's game has finished moving them (up to 70 seconds for the slowest setting), and
   toys that their plugin syncs less often wait that much longer.
-- When a toy SLPerf made static moves, SLPerf makes it non-static again within about a tenth of a second, and the game
+- When a toy FeatherLab made static moves, FeatherLab makes it non-static again within about a tenth of a second, and the game
   sends the new position in that same frame. Players can miss that first tenth of a second. A toy that keeps moving is
   never made static.
 - A static toy still follows its parent, so a toy attached to something that moves keeps moving with it.
 - Toys that their own plugin made static are left static, and neither waypoint toys nor SCP-079 camera toys are touched.
-- On the server, Unity still calls every static toy once per frame, only for it to return at once. SLPerf switches those
+- On the server, Unity still calls every static toy once per frame, only for it to return at once. FeatherLab switches those
   components off (whoever made the toy static) and on again when a toy is no longer static.
-- At most 100 toys are made static per frame. `0`, or disabling SLPerf, makes every toy SLPerf made static non-static again.
+- At most 100 toys are made static per frame. `0`, or disabling FeatherLab, makes every toy FeatherLab made static non-static again.
 
-**Light toy shadows** (`keep_light_toy_shadows`, default `true`: shadows stay). With `false`, SLPerf turns the shadows of
+**Light toy shadows** (`keep_light_toy_shadows`, default `true`: shadows stay). With `false`, FeatherLab turns the shadows of
 light toys off a little at a time (200 lights per frame, every 5 seconds) and remembers the original setting: they come
-back when it is set to `true` or SLPerf is disabled. Each shadow-casting light makes every player's game render the scene
+back when it is set to `true` or FeatherLab is disabled. Each shadow-casting light makes every player's game render the scene
 again for its shadow, six times per frame for a point light; ten of them cost nothing measurable on a fast PC, so this is
 for maps with many.
 
@@ -264,7 +264,7 @@ for maps with many.
 
 **Sealed zones** (`clean_sealed_zones`). After decontamination, Light Containment is gassed and its elevators are
 locked. After the Alpha Warhead detonates, Light Containment, Heavy Containment and Entrance Zone are closed for good.
-The game kills everyone inside and destroys the items there itself, but it leaves the bodies. SLPerf removes the items
+The game kills everyone inside and destroys the items there itself, but it leaves the bodies. FeatherLab removes the items
 and bodies left in those zones. It never touches the surface or the pocket dimension.
 
 It is careful about it:
@@ -281,17 +281,17 @@ the lowest room **and still falling**. An item resting somewhere far below the m
 have put it there on purpose.
 
 **Decontamination gas** (14.2 only; `decontamination_gas_off_after_seconds`, default 60). When decontamination finishes,
-the game switches the gas on for every player and on the server, for the rest of the round. SLPerf:
+the game switches the gas on for every player and on the server, for the rest of the round. FeatherLab:
 
 1. Switches the server's own copy off at once. Nobody can see it.
 2. Once decontamination has run for 60 seconds and **no living player is in Light Containment**, switches it off for
    every player. The only way to do that is the game's own "decontamination disabled" status. That status also unlocks
-   the zone, so in the same frame SLPerf locks it again with the game's own calls: the elevators get the same
+   the zone, so in the same frame FeatherLab locks it again with the game's own calls: the elevators get the same
    decontamination lock, and the Light Containment doors are closed and locked again. Players never see the zone
    unlocked. The elevator wall displays on the Heavy Containment side keep showing "ELEVATOR SYSTEM DISABLED". The game
    keeps treating the zone as decontaminated.
 3. Checks the zone 4 times a second. If a living player with a body is ever in Light Containment again (an admin
-   teleport, another plugin), SLPerf sets decontamination back on at once. The game then runs its own decontamination
+   teleport, another plugin), FeatherLab sets decontamination back on at once. The game then runs its own decontamination
    finish again: gas on, the Decontaminating effect again, elevators locked. After 60 more seconds with the zone empty,
    the gas goes off again.
 
@@ -301,9 +301,9 @@ looks away, but does not bring decontamination back: the effect cannot hurt SCP-
 
 Things to know:
 
-- If the Alpha Warhead detonates while the gas is off, SLPerf completes what the game itself does at detonation (it
+- If the Alpha Warhead detonates while the gas is off, FeatherLab completes what the game itself does at detonation (it
   unlocks the elevators and doors) and leaves decontamination disabled, exactly as the game does.
-- If an admin command or another plugin changes the decontamination status, SLPerf leaves it as it is.
+- If an admin command or another plugin changes the decontamination status, FeatherLab leaves it as it is.
 - Remote Admin's decontamination status shows "disabled" while the gas is off.
 - When decontamination comes back on, the game's decontamination finish runs again, so LabAPI's
   `LczDecontaminationStarting` / `LczDecontaminationStarted` events fire again and the server log says
@@ -312,7 +312,7 @@ Things to know:
   off until the next restart, and the console says why.
 
 **Body and item cleanup** (`body_cleanup`, `item_cleanup`). **Changes gameplay.** Bodies and dropped items pile up
-over a round, and every player's game keeps every one of them. SLPerf removes the ones nobody is using, keeps their
+over a round, and every player's game keeps every one of them. FeatherLab removes the ones nobody is using, keeps their
 numbers under a limit, and merges ammo boxes that lie together. How it works:
 
 1. **Every 5 seconds** it goes through all bodies and items, a little each frame.
@@ -320,7 +320,7 @@ numbers under a limit, and merges ammo boxes that lie together. How it works:
    (`only_dropped`; the map's own loot is never touched), only the `categories` you list (by default ammo, armor, guns
    and radios), never the `protected_items` (by default every SCP item, heavy armor, the O5, Containment Engineer and
    Facility Manager keycards, the Micro-HID, the Jailbird, the particle disruptor and the COM-45; add or remove names as
-   you like). The game marks every item a player drops with that player, except ammo boxes, so SLPerf recognises dropped
+   you like). The game marks every item a player drops with that player, except ammo boxes, so FeatherLab recognises dropped
    ammo itself: a box that appears within 3 m of where a player just died or dropped ammo (within 2 frames, through
    LabAPI's events), or that LabAPI reports as dropped. A box it does not recognise is treated as map loot and kept.
 3. **What is always kept.** Anything younger than 60 seconds (SCP-049 can only revive bodies younger than 18 seconds).
@@ -342,7 +342,7 @@ numbers under a limit, and merges ammo boxes that lie together. How it works:
 7. Everything is **checked again right before** it is removed or merged. At most 5 objects are removed or merged per
    frame, and once 150 sight rays have been cast in a frame, the rest waits for the next frame.
 
-The console says what was removed and merged (at most one line a minute), and `slperf` and the round report count it.
+The console says what was removed and merged (at most one line a minute), and `featherlab` and the round report count it.
 Use `dry_run: true` to see what it would remove before it removes anything.
 
 ## Items beyond the fog
@@ -350,13 +350,13 @@ Use `dry_run: true` to see what it would remove before it removes anything.
 **Items beyond the fog** (`hide_items_beyond_fog`). Every player's game draws the game's own fog over everything by
 its distance from the camera, completely at 34 m in the facility and at 68 m on the surface (every other fog, like the
 pocket dimension's or SCP-939's cloud, ends closer). Items past that distance cannot be seen, yet each player's game
-holds every item on the map. SLPerf hides an item from a player while it is more than 15 m beyond their fog (49 m in the
+holds every item on the map. FeatherLab hides an item from a player while it is more than 15 m beyond their fog (49 m in the
 facility, 83 m on the surface), and shows it again once it is within 10 m of the fog (44 m, 78 m), before it can come into
 view. The new surface of 15.0 has no fog: a player there gets every item but those on the facility's other levels, far
 below. How:
 
 - Mirror decides, per player, which objects their game gets. The game gives everyone everything, either with a visibility
-  manager that says so, or with none, as 15.0's servers do. SLPerf puts a copy of the game's own rule in that place that only leaves out far items. Mirror itself then tells
+  manager that says so, or with none, as 15.0's servers do. FeatherLab puts a copy of the game's own rule in that place that only leaves out far items. Mirror itself then tells
   that player's game to drop the item, and sends it again with its current state when the player comes back, the same way a
   player who joins mid-round receives every item. Everything that is not an item goes the way it did before.
 - Players are checked every quarter of a second, and at once after moving 5 m (fast movement, teleports, elevators),
@@ -369,8 +369,8 @@ below. How:
 - Never hidden: live and armed grenades, SCP-244 (its cloud), and the `never_hide_items` (by default the Micro-HID and
   SCP-244). Spectators, SCP-079, players in noclip (the game lets them switch their fog off) and Filmmakers always get
   every item.
-- If anything goes wrong, or another plugin manages the server's network visibility, SLPerf stops hiding, puts the
-  game's own rule back, shows every item it hid, and says why in the console. Disabling SLPerf or setting the option to
+- If anything goes wrong, or another plugin manages the server's network visibility, FeatherLab stops hiding, puts the
+  game's own rule back, shows every item it hid, and says why in the console. Disabling FeatherLab or setting the option to
   `false` does the same.
 
 ## Shot queue timeout
@@ -384,24 +384,24 @@ such comparison. Otherwise it changes nothing and says why.
 
 - **It needs Harmony 2.** LabAPI does not include it. Put `0Harmony.dll` (Harmony 2, the net48 build from the
   Lib.Harmony package or Harmony's releases) in `.../LabAPI/dependencies/global/` and restart: LabAPI loads that folder
-  before any plugin. CedMod and EXILED bring Harmony with them, but for this part it has to be there before SLPerf starts,
-  so the dependencies folder is the reliable place. Without Harmony, SLPerf writes one line of advice at startup and shots
+  before any plugin. CedMod and EXILED bring Harmony with them, but for this part it has to be there before FeatherLab starts,
+  so the dependencies folder is the reliable place. Without Harmony, FeatherLab writes one line of advice at startup and shots
   keep the game's 0.22 s.
-- **It changes gameplay** (more shots count), so while it is in effect SLPerf does not report itself as transparent, and
+- **It changes gameplay** (more shots count), so while it is in effect FeatherLab does not report itself as transparent, and
   the server is not flagged as transparently modded. Set it to `0` to keep the game's own timeout and stay transparent.
 
-## Monitor, and SLPerf's own work
+## Monitor, and FeatherLab's own work
 
-**Monitor**. SLPerf measures the time between server frames. It warns in the console when a frame takes 250 ms or more,
+**Monitor**. FeatherLab measures the time between server frames. It warns in the console when a frame takes 250 ms or more,
 and says when a garbage collection ran during it. It writes a report at the end of each round. The slowest frame is
 shown with what it was spent on. It only measures during a round with players connected. An empty server idles at a low
 tick rate, so frame times then mean nothing. The first seconds of a round, and of leaving idle mode, are also left out.
 
-It also measures how long the server works on each frame, and on what. Unity runs a frame as a list of phases, and SLPerf puts
+It also measures how long the server works on each frame, and on what. Unity runs a frame as a list of phases, and FeatherLab puts
 a mark between them (and takes them out again when it is disabled). The two phases with Unity's wait for the next frame are left
-out. If the marks cannot be set, or never show any free time, SLPerf falls back to Mirror's figure and says "at least".
+out. If the marks cannot be set, or never show any free time, FeatherLab falls back to Mirror's figure and says "at least".
 
-**SLPerf's own work** is spread out. Every 5 seconds SLPerf goes through all items and bodies. Each frame it looks at
+**FeatherLab's own work** is spread out. Every 5 seconds FeatherLab goes through all items and bodies. Each frame it looks at
 no more than 200 objects (and about a millisecond), stops for the frame once it has cast 150 sight rays, and removes or
 merges at most 5 objects. In frames where the server is already behind (the last frame took more than twice the target
 frame time), it postpones that work, for at most 30 frames in a row. For the static toys it looks at no more than 1,000
@@ -412,12 +412,12 @@ it looks at the parts of no more than 10 per frame, until they rest. Its own tim
 ## Ideas considered and not used
 
 - **Running the game's code on more threads**: Unity only lets the main thread use its objects, and nearly everything the server
-  does uses them: moving players, physics, doors, items, networking. SLPerf's own calculations could move, but they are only a
+  does uses them: moving players, physics, doors, items, networking. FeatherLab's own calculations could move, but they are only a
   few percent of a frame, and handing them over and back would cost most of what that saves.
 - **Patching more of the game's hot paths** (hit registration backtracking, Mirror's writer rentals, inventory observer
   snapshots, calculation buffers): these take micro- or nanoseconds. Making a function twice as fast that runs for a few
   microseconds per frame saves nothing anyone can measure, and a mistake there breaks hits, networking or inventories
-  for everyone. SLPerf takes over only the two loops whose cost grows with the number of players and objects.
+  for everyone. FeatherLab takes over only the two loops whose cost grows with the number of players and objects.
 - **Working a player's animation out only when a shot is fired at them**: the least work of all, but the pose would come out
   of one big step right before the hit is judged, for every shot. A mistake there is a missed shot.
 - **Animating SCPs less often**: there are few of them, everybody is their enemy, and some of what they do is tied to their
@@ -466,7 +466,7 @@ The figures here are examples; yours are your server's.
   Where that time goes. "Scripts" is the game's and the plugins' own code.
 - `... slowest second 58.1 TPS, slowest frame 55 ms (scripts 42 ms, the end of the frame 8 ms, with a garbage collection).`
   What the slowest frame was spent on. Long scripts are usually a plugin's.
-- `Player updates: SLPerf's, 0.31 ms per tick for 40 players; together with CedMod's wallhack protection, for 262 of 1,560 pairs of players; 12,400 results compared with the game's and theirs, 0 differences; far players hidden: 410 now.`
+- `Player updates: FeatherLab's, 0.31 ms per tick for 40 players; together with CedMod's wallhack protection, for 262 of 1,560 pairs of players; 12,400 results compared with the game's and theirs, 0 differences; far players hidden: 410 now.`
   With CedMod or EXILED it says for how many pairs they decide. Any difference would mean that something is wrong; three turn it off.
 - `Worker threads: 4 of Unity's 27 (with 4 instead of 27 and 30 players the main thread works 5.01 instead of 5.00 ms per frame, and the whole server needs 0.48 instead of 0.78 processor cores).`
 - `Doors and lockers: 291 of 296 rest until they move.`

@@ -1,4 +1,4 @@
-// Fake Assembly-CSharp for the SLPerf harness: the game's enums (real names), and the types SLPerf touches.
+// Fake Assembly-CSharp for the FeatherLab harness: the game's enums (real names), and the types FeatherLab touches.
 using System;
 using System.Collections.Generic;
 using System.Reflection;

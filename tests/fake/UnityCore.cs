@@ -1,4 +1,4 @@
-// Fake UnityEngine.CoreModule for the SLPerf harness.
+// Fake UnityEngine.CoreModule for the FeatherLab harness.
 using System;
 using System.Collections.Generic;
 using System.Reflection;

@@ -1,4 +1,4 @@
-// Fake UnityEngine.AnimationModule for the SLPerf harness: animators whose time only moves when they are worked out, as in Unity.
+// Fake UnityEngine.AnimationModule for the FeatherLab harness: animators whose time only moves when they are worked out, as in Unity.
 using System;
 using System.Collections.Generic;
 using System.Reflection;
@@ -28,7 +28,7 @@ namespace UnityEngine
             get { return _culling; }
             set { if (_culling != value && FakeOnCulling != null) FakeOnCulling(); _culling = value; }
         }
-        /// <summary>Harness: called when the culling mode changes (what it costs), and engines in which it does not do what SLPerf wants of it.</summary>
+        /// <summary>Harness: called when the culling mode changes (what it costs), and engines in which it does not do what FeatherLab wants of it.</summary>
         public static Action FakeOnCulling;
         public static bool FakeAlwaysSeen, FakeCullingLosesBones, FakeCulledKeepsTime;
 
@@ -59,7 +59,7 @@ namespace UnityEngine
         /// <summary>Harness: seconds per round of each layer's clip (0 = a layer that stands still), and each layer's state.</summary>
         public float[] FakeLayers = new float[0];
         public int[] FakeStates = new int[0];
-        /// <summary>Harness: an animator that loses a part of the time when it was off (what SLPerf must notice).</summary>
+        /// <summary>Harness: an animator that loses a part of the time when it was off (what FeatherLab must notice).</summary>
         public double FakeForgets;
         bool _wasOff, _loseBones;
 

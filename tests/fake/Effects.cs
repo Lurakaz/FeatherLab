@@ -1,4 +1,4 @@
-// The status effects with per-frame code of their own that SLPerf lets rest, SCP-244's fog, and what they need: part of the
+// The status effects with per-frame code of their own that FeatherLab lets rest, SCP-244's fog, and what they need: part of the
 // stand-in game. Every body that only says "throw Graft.Missing" is the game's own code when the tests run (graft/Graft.cs).
 using System;
 using System.Collections.Generic;

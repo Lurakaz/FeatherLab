@@ -1,4 +1,4 @@
-// Fake LabAPI for the SLPerf harness (1.1.7, and 2.0.0 with SL15 defined): same public members SLPerf uses, backed by plain
+// Fake LabAPI for the FeatherLab harness (1.1.7, and 2.0.0 with SL15 defined): same public members FeatherLab uses, backed by plain
 // in-memory state.
 using System;
 using System.Collections.Generic;

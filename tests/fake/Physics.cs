@@ -1,4 +1,4 @@
-// Fake UnityEngine.PhysicsModule for the SLPerf harness: Physics.Linecast against axis-aligned boxes ("walls").
+// Fake UnityEngine.PhysicsModule for the FeatherLab harness: Physics.Linecast against axis-aligned boxes ("walls").
 using System;
 using System.Collections.Generic;
 using System.Reflection;

@@ -1,10 +1,10 @@
 // Puts the game's real code into the harness's stand-in assemblies: graft.exe <stand-in dir> <real server's Managed dir> <list file>
 //
-// The harness runs SLPerf against small stand-ins for the game, Mirror and LabAPI. For the methods SLPerf takes the place of,
-// a stand-in written by hand would only show that SLPerf agrees with whoever wrote it. So for each method in the list, this
+// The harness runs FeatherLab against small stand-ins for the game, Mirror and LabAPI. For the methods FeatherLab takes the place of,
+// a stand-in written by hand would only show that FeatherLab agrees with whoever wrote it. So for each method in the list, this
 // tool copies the instructions of the real method, from the dedicated server's own DLLs, into the stand-in's method of the
-// same name (its body in the harness's source is empty). The harness then compares SLPerf with the game's own code, and SLPerf's
-// check of the game's code (GameCode.Verify) runs for real. Nothing of the game is in SLPerf's source or in what it ships:
+// same name (its body in the harness's source is empty). The harness then compares FeatherLab with the game's own code, and FeatherLab's
+// check of the game's code (GameCode.Verify) runs for real. Nothing of the game is in FeatherLab's source or in what it ships:
 // the real DLLs are only read, and only the listed methods are taken.
 //
 // List lines: <assembly without .dll> <type> <method>   (every overload the stand-in also has; # starts a comment)
@@ -33,7 +33,7 @@ static class Graft
         foreach (string f in Directory.GetFiles(fakeDir, "*.dll"))
         {
             string name = Path.GetFileNameWithoutExtension(f);
-            if (name == "SLPerf" || name == "0Harmony") continue;
+            if (name == "FeatherLab" || name == "0Harmony") continue;
             ModuleDefinition m = ModuleDefinition.ReadModule(new MemoryStream(File.ReadAllBytes(f)), new ReaderParameters { AssemblyResolver = own });
             fakes[name] = m;
             foreach (TypeDefinition t in m.GetTypes()) Known[t.FullName] = t;

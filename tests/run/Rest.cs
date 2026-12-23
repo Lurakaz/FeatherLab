@@ -1,4 +1,4 @@
-// Scenarios for the parts of SLPerf that let the server rest: doors and lockers that stand still, the players' animation, and
+// Scenarios for the parts of FeatherLab that let the server rest: doors and lockers that stand still, the players' animation, and
 // what the server does only for looks. Doors, lockers, the models' animation and the rules for who can hurt whom are the game's
 // own code (graft/Graft.cs); the animators are stand-ins whose time only moves when they are worked out, as in Unity.
 using System;
@@ -115,7 +115,7 @@ public static partial class Harness
 
     static readonly List<Mover> Movers = new List<Mover>();
 
-    /// <summary>One thing that opens, twice: as SLPerf finds it on the map, and as the game alone would have it.</summary>
+    /// <summary>One thing that opens, twice: as FeatherLab finds it on the map, and as the game alone would have it.</summary>
     sealed class Twin
     {
         public string Name;
@@ -230,7 +230,7 @@ public static partial class Harness
         {
             for (int i = 0; i < Rpcs.Count; i++) Rpcs[i]();
             Rpcs.Clear();
-            // Scripts run in no particular order: some doors before SLPerf, some after it.
+            // Scripts run in no particular order: some doors before FeatherLab, some after it.
             if (!allAfter) DoorUpdates(0);
         };
         GameUpdateAfter = () => { if (allAfter) DoorUpdates(0); DoorUpdates(2); };
@@ -248,7 +248,7 @@ public static partial class Harness
         List<Twin> twins = Map(24, 6, 6, 8);
         int watched = twins.Select(t => t.Watched).Distinct().Count();
 #if SL15
-        // A door that moves without an animator, and one made of other doors: not SLPerf's business.
+        // A door that moves without an animator, and one made of other doors: not FeatherLab's business.
         var roller = new BasicDoor();
         roller.FakeSetUp(new FakeRollerDriver(), new Transform(), new Transform(), 1);
         DoorVariant.AllDoors.Add(roller);
@@ -292,9 +292,9 @@ public static partial class Harness
         twins = Map(20, 4, 4, 2);
         RunDoors(true);
         Run(20);
-        Check(!(bool)GetF(T("FrameClock"), "Installed") && DoorsAtRest == twins.Select(t => t.Watched).Distinct().Count(), "this Unity's frame has no place for the mark: SLPerf looks at the doors in its own Update instead");
+        Check(!(bool)GetF(T("FrameClock"), "Installed") && DoorsAtRest == twins.Select(t => t.Watched).Distinct().Count(), "this Unity's frame has no place for the mark: FeatherLab looks at the doors in its own Update instead");
         Action doorUpdates = GameUpdateAfter;
-        // Right after SLPerf's Update, right before the doors' own.
+        // Right after FeatherLab's Update, right before the doors' own.
         GameUpdateAfter = () => { foreach (Twin t in twins) t.Set(true); doorUpdates(); };
         Frame(1.0 / 60);
         GameUpdateAfter = doorUpdates;
@@ -318,7 +318,7 @@ public static partial class Harness
         Run(3.5);
         Check(DoorsAtRest == all - 1 && NoWarnings(), "a door that does not move after a rest: nothing for 3.5 s (a gate needs three)");
         Run(1);
-        Check(LoggedCount("[WARN] [SLPerf] rest_idle_doors is off until the next restart: a door did not move after its animation had been resting. Every door is animated in every frame again, as without SLPerf.") == 1, "then everything is given back for good, with one warning");
+        Check(LoggedCount("[WARN] [FeatherLab] rest_idle_doors is off until the next restart: a door did not move after its animation had been resting. Every door is animated in every frame again, as without FeatherLab.") == 1, "then everything is given back for good, with one warning");
         Check(twins.All(t => t.Watched.Animator.enabled), "every animator is on");
         Run(30);
         Check(twins.All(t => t.Watched.Animator.enabled) && Status().Contains("Doors and lockers: animated in every frame (a door did not move after its animation had been resting)."), Line(Status(), "Doors and lockers"));
@@ -351,7 +351,7 @@ public static partial class Harness
         // Another plugin has switched one off itself.
         twins[1].Watched.Animator.enabled = false;
         Run(25);
-        Check(DoorsAtRest == DoorsWatched - 1 && !twins[1].Watched.Animator.enabled, "an animator another plugin switched off is not SLPerf's business");
+        Check(DoorsAtRest == DoorsWatched - 1 && !twins[1].Watched.Animator.enabled, "an animator another plugin switched off is not FeatherLab's business");
         twins[1].Set(true);
         Run(2);
         Check(!twins[1].Watched.Animator.enabled, "and stays off");
@@ -365,7 +365,7 @@ public static partial class Harness
         Check(!drawer.Animator.enabled && SafeCount() == 0, "an item that lay in a drawer is taken: it rests all the same");
         Reload(c => { NoCleanup(c); SetF(c, "RestIdleDoors", false); });
         Frame(1.0 / 60);
-        Check(twins.Where(t => t != twins[1]).All(t => t.Watched.Animator.enabled) && !twins[1].Watched.Animator.enabled && DoorsWatched == 0, "turned off by a reload: everything SLPerf switched off is on again");
+        Check(twins.Where(t => t != twins[1]).All(t => t.Watched.Animator.enabled) && !twins[1].Watched.Animator.enabled && DoorsWatched == 0, "turned off by a reload: everything FeatherLab switched off is on again");
         Check(Status().Contains("Doors and lockers: animated in every frame (rest_idle_doors is off)."), "the status says so");
         Reload(NoCleanup);
         Run(20);
@@ -409,13 +409,13 @@ public static partial class Harness
         Transform.Throw = null;
         Check(before1 == 7 && found >= 0 && twins.All(t => t.Watched.Animator.enabled), "something throws once: every door is animated again at once");
         Run(35);
-        Check(DoorsAtRest == 7 && Status().Contains("7 of 7 rest until they move"), "and SLPerf tries again ten seconds later: they rest");
+        Check(DoorsAtRest == 7 && Status().Contains("7 of 7 rest until they move"), "and FeatherLab tries again ten seconds later: they rest");
         twins[0].Set(false);
         Run(2);
         Transform.Throw = new InvalidOperationException("fake transform failure");
         Run(60);
         Transform.Throw = null;
-        Check(twins.All(t => t.Watched.Animator.enabled) && LoggedCount("rest_idle_doors is off until the next restart: InvalidOperationException: fake transform failure. Every door is animated in every frame again, as without SLPerf.") == 1, "it goes on throwing: off after the third time, one warning");
+        Check(twins.All(t => t.Watched.Animator.enabled) && LoggedCount("rest_idle_doors is off until the next restart: InvalidOperationException: fake transform failure. Every door is animated in every frame again, as without FeatherLab.") == 1, "it goes on throwing: off after the third time, one warning");
         Run(40);
         Check(twins.All(t => t.Watched.Animator.enabled) && LoggedCount("idle doors failed") == 3, "for good");
         LoopAtStart = null;
@@ -454,13 +454,13 @@ public static partial class Harness
             foreach (Twin t in twins)
                 if (!t.Watched.SameAs(t.Plain) || t.Different() != null) wrong = "back at normal speed, frame " + f + ", a " + t.Name + " is at " + t.Watched.At + ", not " + t.Plain.At;
         }
-        Check(rested == all && wrong == null && gate > 0 && gate < 1, wrong ?? "the server idles for four minutes while doors move (its time runs at 1%): every door where it is without SLPerf, none rests on its way");
+        Check(rested == all && wrong == null && gate > 0 && gate < 1, wrong ?? "the server idles for four minutes while doors move (its time runs at 1%): every door where it is without FeatherLab, none rests on its way");
         Check(twins[8].Watched.At == 1 && NoWarnings() && SafeCount() == 0, "a player joins: the gate that was opening opens, no alarm");
         Run(20);
         Check(DoorsAtRest == all, "then they all rest again");
     }
 
-    /// <summary>A long random round on two identical maps, one with SLPerf and one without: every door is in the same place in every frame.</summary>
+    /// <summary>A long random round on two identical maps, one with FeatherLab and one without: every door is in the same place in every frame.</summary>
     static void DoorsLikeTheGame(bool allAfter, int seed)
     {
         Start(NoCleanup);
@@ -497,7 +497,7 @@ public static partial class Harness
                 if (how != null) { wrong = "frame " + f + ", a " + t.Name + ": " + how; break; }
             }
         }
-        Check(wrong == null && changes > 300, wrong ?? "a random round of 4 minutes (" + changes + " times something was opened, closed, pried or destroyed, at any point of a frame): every door in the same place as without SLPerf in all " + frames + " frames");
+        Check(wrong == null && changes > 300, wrong ?? "a random round of 4 minutes (" + changes + " times something was opened, closed, pried or destroyed, at any point of a frame): every door in the same place as without FeatherLab in all " + frames + " frames");
         Check(atRest / (double)frames > watched * 0.3 && NoWarnings() && SafeCount() == 0, "while " + N(100.0 * atRest / frames / watched, "0") + "% of them rested on average");
     }
 
@@ -609,7 +609,7 @@ public static partial class Harness
         return ws.Select((w, i) => w.Updates == before[i]).All(x => x);
     }
 
-    /// <summary>When SLPerf gives 15.0's animations back, those that rested go on where they were (nobody was near). 14.2's catch up by themselves.</summary>
+    /// <summary>When FeatherLab gives 15.0's animations back, those that rested go on where they were (nobody was near). 14.2's catch up by themselves.</summary>
     static void GoesOn()
     {
 #if SL15
@@ -771,7 +771,7 @@ public static partial class Harness
         Frame(1.0 / 60);
         Check(Animated(a, b, c, d, tutorial) && AnyWrong() == null && Walkers.All(w => w.Culler.enabled), AnyWrong() ?? "turned off by a reload: everybody is animated from the next frame on");
         Check(Status().Contains("Players' animation on the server: nobody rests (rest_unseen_players is off)"), Line(Status(), "Players' animation"));
-        Check(PlayerEvents.HurtListeners == 0, "and SLPerf no longer listens to anything for it");
+        Check(PlayerEvents.HurtListeners == 0, "and FeatherLab no longer listens to anything for it");
         Reload(EveryFrame);
         Run(6);
         Check(PlayersAtRest == 5, "on again");
@@ -802,12 +802,12 @@ public static partial class Harness
         GoesOn();
         Check(PlayersAtRest == 0 && Animated(c, d) && LoggedCount("player animation failed: System.InvalidOperationException: fake zone failure") == 1, "something throws once: everybody is animated again at once");
         Run(18);
-        Check(PlayersAtRest == 2 && LoggedCount("[WARN]") == 1 + (HasHarmony ? 0 : 2), "and SLPerf tries again ten seconds later: they rest");
+        Check(PlayersAtRest == 2 && LoggedCount("[WARN]") == 1 + (HasHarmony ? 0 : 2), "and FeatherLab tries again ten seconds later: they rest");
         c.Hub.FakeThrowZone = true;
         Run(30);
         c.Hub.FakeThrowZone = false;
         GoesOn();
-        Check(PlayersAtRest == 0 && LoggedCount("rest_unseen_players and player_animation_every_frames are off until the next restart: InvalidOperationException: fake zone failure. The players are animated as without SLPerf.") == 1 && Animated(c, d), "it goes on throwing: off after the third time, one warning");
+        Check(PlayersAtRest == 0 && LoggedCount("rest_unseen_players and player_animation_every_frames are off until the next restart: InvalidOperationException: fake zone failure. The players are animated as without FeatherLab.") == 1 && Animated(c, d), "it goes on throwing: off after the third time, one warning");
 
         EnemiesNear(1, EveryFrame);
         EnemiesNear(2, EveryFrame);
@@ -858,7 +858,7 @@ public static partial class Harness
         var near = new double[Walkers.Count];
         var far = new double[Walkers.Count];
         int missed = 0, lazy = 0, rests = 0, frames = 0;
-        // While SLPerf finds out how to leave frames out, one player at a time stays awake for it.
+        // While FeatherLab finds out how to leave frames out, one player at a time stays awake for it.
         int since = lower ? 60 * 60 : 480;
         for (int f = 0; f < 60 * 120; f++)
         {
@@ -1068,7 +1068,7 @@ public static partial class Harness
         Console.WriteLine("== looks on the map, on guns and on players' screens");
         LoopAtStart = BuildLoop;
         Start(NoCleanup, false);
-        Check(NoWarnings() && !Logged("leaves something on"), "Unity's parts and the game's code are the ones SLPerf knows");
+        Check(NoWarnings() && !Logged("leaves something on"), "Unity's parts and the game's code are the ones FeatherLab knows");
         Run(1);
         var screens = new List<Canvas>();
         Func<int, List<Canvas>> map = count =>
@@ -1163,7 +1163,7 @@ public static partial class Harness
         UnityEngine.Object.FakeSearchThrows = new InvalidOperationException("fake broken engine");
         Run(3);
         Check(next.All(x => x.enabled != (next.IndexOf(x) % 10 == 3)) && UnseenSkins(gun) == 1 && Status().Contains("\n  Screens, turning parts and guns: left on (see the warning in the console).\n") && SafeCount() == 1 && LoggedCount("looks on the server failed") == 1,
-              "the engine fails while SLPerf looks for them: everything as it was, one warning");
+              "the engine fails while FeatherLab looks for them: everything as it was, one warning");
 
         LoopAtStart = () => { BuildLoop(); ServerStatic.FakeDedicated = false; };
         Start(NoCleanup, false);
@@ -1176,6 +1176,6 @@ public static partial class Harness
         LoopAtStart = null;
     }
 
-    /// <summary>A script of the game SLPerf knows nothing about.</summary>
+    /// <summary>A script of the game FeatherLab knows nothing about.</summary>
     sealed class FakeSubroutineOnMap : MonoBehaviour { }
 }

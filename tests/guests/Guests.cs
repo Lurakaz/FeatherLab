@@ -1,6 +1,6 @@
-// CedMod and EXILED next to SLPerf: their own patches of the game's position updates, compiled from their source and applied with a
-// real Harmony, on random servers. Every tick is run twice from the same state: as it is without SLPerf (their code does it all),
-// and with SLPerf, which leaves them only the pairs of players they have something to say about. Players must get the same.
+// CedMod and EXILED next to FeatherLab: their own patches of the game's position updates, compiled from their source and applied with a
+// real Harmony, on random servers. Every tick is run twice from the same state: as it is without FeatherLab (their code does it all),
+// and with FeatherLab, which leaves them only the pairs of players they have something to say about. Players must get the same.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -69,7 +69,7 @@ public static partial class Harness
         return info == null ? new string[0] : ((IEnumerable<string>)info.GetType().GetProperty("Owners").GetValue(info, null)).OrderBy(x => x).ToArray();
     }
 
-    static bool HasOurs(MethodBase m) { return OwnersOf(m).Any(o => o.StartsWith("slperf")); }
+    static bool HasOurs(MethodBase m) { return OwnersOf(m).Any(o => o.StartsWith("featherlab")); }
 
     // ---- a server for CedMod ----------------------------------------------------------------------------------------------
 
@@ -145,7 +145,7 @@ public static partial class Harness
 
     /// <summary>
     /// When someone last wore the SCP-1344 goggles. CedMod remembers whom they showed for a tenth of a second, wherever that player is by
-    /// then: in that time nobody is teleported and nobody changes roles here (with SLPerf such a player is hidden that much sooner).
+    /// then: in that time nobody is teleported and nobody changes roles here (with FeatherLab such a player is hidden that much sooner).
     /// </summary>
     static float _goggles = -10;
     static int GogglesSeen;
@@ -351,10 +351,10 @@ public static partial class Harness
         return all;
     }
 
-    /// <summary>The same tick without SLPerf and with it. Null when every player gets the same and everyone remembers the same.</summary>
+    /// <summary>The same tick without FeatherLab and with it. Null when every player gets the same and everyone remembers the same.</summary>
     static string GuestsBothWays(List<ReferenceHub> hubs)
     {
-        Action<NetworkWriter, FpcPositionMessage> slperf = Writer<FpcPositionMessage>.write;
+        Action<NetworkWriter, FpcPositionMessage> featherlab = Writer<FpcPositionMessage>.write;
         SentState before = Save(hubs);
         CedState ced = CedState.Save();
         NetworkConnection.RecordSent = true;
@@ -363,7 +363,7 @@ public static partial class Harness
         string own = TakeSorted(hubs), ownState = Text(Save(hubs)) + "\n" + CedState.Save().Text();
         Load(before);
         ced.Load();
-        Writer<FpcPositionMessage>.write = slperf;
+        Writer<FpcPositionMessage>.write = featherlab;
         FpcServerPositionDistributor.FakeLateUpdate();
         string ours = TakeSorted(hubs), ourState = Text(Save(hubs)) + "\n" + CedState.Save().Text();
         NetworkConnection.RecordSent = false;
@@ -388,7 +388,7 @@ public static partial class Harness
             var x = new List<string>(a[who]); var y = new List<string>(b[who]);
             foreach (string l in y.ToList()) if (x.Remove(l)) y.Remove(l);
             if (x.Count + y.Count == 0) continue;
-            text.Add("      " + who + ": only without SLPerf: " + string.Join(" ; ", x.ToArray()) + "   only with it: " + string.Join(" ; ", y.ToArray()));
+            text.Add("      " + who + ": only without FeatherLab: " + string.Join(" ; ", x.ToArray()) + "   only with it: " + string.Join(" ; ", y.ToArray()));
         }
         foreach (ReferenceHub h in hubs) text.Add("        " + h.netId + " " + h.roleManager.CurrentRole.RoleTypeId + " " + h.roleManager.CurrentRole.GetType().Name + " " + h.transform.position + " " + string.Join(",", h.playerEffectsController.AllEffects.Where(e => e.IsEnabled).Select(e => e.GetType().Name).ToArray()));
         return string.Join("\n", text.ToArray());
@@ -429,10 +429,10 @@ public static partial class Harness
             sights += FpcServerPositionDistributorPatch.VisibilityCache.Sum(kv => kv.Value.Values.Count(v => v.Item2));
             if (seed % 4 == 1) PlayerEvents.ValidatedVisibility -= listener;
             if (seed % 5 == 1) FpcServerPositionDistributor.RoleSyncEvent -= spoof;
-            if (!UpdatesOn || (int)GetF(Updates, "_differences") != 0 || (int)GetF(Updates, "_theirDifferences") != 0) wrong = wrong ?? "SLPerf turned itself off, or found differences: " + GetF(Updates, "Why");
+            if (!UpdatesOn || (int)GetF(Updates, "_differences") != 0 || (int)GetF(Updates, "_theirDifferences") != 0) wrong = wrong ?? "FeatherLab turned itself off, or found differences: " + GetF(Updates, "Why");
         }
-        Check(wrong == null, wrong ?? name + ": " + servers + " random servers, " + ticks + " ticks: every player gets the same positions and roles as without SLPerf, and " + name + " remembers the same");
-        Check(pairs > 0 && left > 0 && left < pairs * 0.7, "SLPerf left " + left + " of " + pairs + " pairs to it (" + (100.0 * left / Math.Max(1, pairs)).ToString("0") + "%)" + (sights > 0 ? "; " + sights + " players were behind walls at the end, and " + GogglesSeen + " wore SCP-1344" : ""));
+        Check(wrong == null, wrong ?? name + ": " + servers + " random servers, " + ticks + " ticks: every player gets the same positions and roles as without FeatherLab, and " + name + " remembers the same");
+        Check(pairs > 0 && left > 0 && left < pairs * 0.7, "FeatherLab left " + left + " of " + pairs + " pairs to it (" + (100.0 * left / Math.Max(1, pairs)).ToString("0") + "%)" + (sights > 0 ? "; " + sights + " players were behind walls at the end, and " + GogglesSeen + " wore SCP-1344" : ""));
         Check(NetworkWriterPool.Out == 0, "every pooled writer was returned");
         Check(NoWarnings(), "no warning");
     }
@@ -443,7 +443,7 @@ public static partial class Harness
     {
         Start(NoCleanup, false);
         Check(UpdatesOn && ObjectsOn, "without other plugins: player and object updates are on");
-        Check(!HasOurs(WriteAll) && OwnersOf(BroadcastMethod).SequenceEqual(new[] { "slperf.objects" }), "nothing is patched for the player updates; the object updates have their prefix");
+        Check(!HasOurs(WriteAll) && OwnersOf(BroadcastMethod).SequenceEqual(new[] { "featherlab.objects" }), "nothing is patched for the player updates; the object updates have their prefix");
         Check((double)GetF(T("ShotQueue"), "Applied") == 2.5, "and the shot queue timeout is in effect");
         Check(NoWarnings(), "no warning");
         Plug.Disable(); Plug = null;
@@ -456,8 +456,8 @@ public static partial class Harness
         PatchAll(CedModId, typeof(CedModMain).Assembly);
         Check(OwnersOf(WriteAll).SequenceEqual(new[] { CedModId }), "CedMod's own patch is on the game's position updates");
         Start(c => { NoCleanup(c); }, false);
-        Check(UpdatesOn && LoggedCount("fast_player_updates works together with CedMod's wallhack protection.") == 1 && NoWarnings(), "SLPerf works together with it, and says so once");
-        Check(HasOurs(WriteAll) && HasOurs(CedPrefix), "both loops have SLPerf's list");
+        Check(UpdatesOn && LoggedCount("fast_player_updates works together with CedMod's wallhack protection.") == 1 && NoWarnings(), "FeatherLab works together with it, and says so once");
+        Check(HasOurs(WriteAll) && HasOurs(CedPrefix), "both loops have FeatherLab's list");
         GuestsSame("CedMod", 60, null);
         CedModMain.Singleton.Config.CedMod.DisableFakeSyncing = true;
         GuestsSame("CedMod with DisableFakeSyncing", 15, null);
@@ -479,14 +479,14 @@ public static partial class Harness
                 if (way == 0) slow += ms / 5; else quick += ms / 5;
             }
         Writer<FpcPositionMessage>.write = fast;
-        Console.WriteLine("  note  40 players, one tick: CedMod alone " + slow.ToString("0.000") + " ms, with SLPerf " + quick.ToString("0.000") + " ms (in this test rig, not on a server)");
+        Console.WriteLine("  note  40 players, one tick: CedMod alone " + slow.ToString("0.000") + " ms, with FeatherLab " + quick.ToString("0.000") + " ms (in this test rig, not on a server)");
         Check(quick < slow, "less work than CedMod alone");
         int made = PlayerValidatedVisibilityEventArgs.Made;
         Time.frameCount++; FpcServerPositionDistributor.FakeLateUpdate();
         int events = PlayerValidatedVisibilityEventArgs.Made - made;
         Check(events >= LeftNow && events <= LeftNow + 1, "event objects only for the pairs left to CedMod (" + LeftNow + " of " + PairsNow + "), and for the check");
         Run(1.2);
-        Check(System.Text.RegularExpressions.Regex.IsMatch(Status(), @"Player updates: SLPerf's, [0-9.]+ ms per tick for 40 players; together with CedMod's wallhack protection, for [0-9,]+ of [0-9,]+ pairs of players; [0-9,]+ results compared with the game's and theirs, 0 differences"), Line(Status(), "Player updates"));
+        Check(System.Text.RegularExpressions.Regex.IsMatch(Status(), @"Player updates: FeatherLab's, [0-9.]+ ms per tick for 40 players; together with CedMod's wallhack protection, for [0-9,]+ of [0-9,]+ pairs of players; [0-9,]+ results compared with the game's and theirs, 0 differences"), Line(Status(), "Player updates"));
         Reload(c => { NoCleanup(c); SetF(c, "FastPlayerUpdates", false); });
         Check(!HasOurs(WriteAll) && !HasOurs(CedPrefix) && OwnersOf(WriteAll).SequenceEqual(new[] { CedModId }), "turned off by a reload: CedMod's code is as it was, its patch stays");
         Reload(NoCleanup);
@@ -496,7 +496,7 @@ public static partial class Harness
         UnpatchAll(CedModId);
 
 #if SL15
-        // Far players stay hidden, which they do not when SLPerf leaves the updates alone.
+        // Far players stay hidden, which they do not when FeatherLab leaves the updates alone.
         PatchAll(CedModId, typeof(CedModMain).Assembly);
         string wrong = null;
         int hidden = 0, compared = 0;
@@ -562,22 +562,22 @@ public static partial class Harness
         PatchAs(CedModId, WriteAll, typeof(Harness).GetMethod("LaterCedMod"));
         Start(NoCleanup, false);
         List<ReferenceHub> hubs = GuestServer(new System.Random(3), 20);
-        Check(UpdatesOn, "a CedMod with other rules than SLPerf knows: at first together");
+        Check(UpdatesOn, "a CedMod with other rules than FeatherLab knows: at first together");
         int ticks = 0;
         while (UpdatesOn && ticks < 500) { ticks++; Time.frameCount++; FpcServerPositionDistributor.FakeLateUpdate(); }
         Check(!UpdatesOn && Writer<FpcPositionMessage>.write == own && !HasOurs(WriteAll) && !HasOurs(typeof(Harness).GetMethod("LaterCedMod")), "its own check finds that after " + ticks + " ticks, and everything is CedMod's again");
-        Check(LoggedCount("fast_player_updates is off until the next restart: its own check found results that differ from those of CedMod's wallhack protection. The game's own code does the work, as without SLPerf.") == 1 && LoggedCount("[WARN]") == 1, "one warning");
+        Check(LoggedCount("fast_player_updates is off until the next restart: its own check found results that differ from those of CedMod's wallhack protection. The game's own code does the work, as without FeatherLab.") == 1 && LoggedCount("[WARN]") == 1, "one warning");
         UnpatchAll(CedModId);
 
         PatchAs(CedModId, WriteAll, typeof(Harness).GetMethod("NoLoop"));
         Start(NoCleanup, false);
         Check(!UpdatesOn && Writer<FpcPositionMessage>.write == own && !HasOurs(WriteAll) && LoggedCount("fast_player_updates is off until the next restart: another plugin (CedMod) changes FpcServerPositionDistributor.WriteAll, and its loop over the players is not as expected.") == 1,
-              "a CedMod without the loop SLPerf knows: left alone, with a warning");
+              "a CedMod without the loop FeatherLab knows: left alone, with a warning");
         UnpatchAll(CedModId);
 
         PatchAs("some.plugin", WriteAll, typeof(Harness).GetMethod("NoLoop"));
         Start(NoCleanup, false);
-        Check(!UpdatesOn && Writer<FpcPositionMessage>.write == own && !HasOurs(WriteAll) && LoggedCount("another plugin (some.plugin) changes FpcServerPositionDistributor.WriteAll.") == 1, "a plugin SLPerf does not know: left alone, with a warning");
+        Check(!UpdatesOn && Writer<FpcPositionMessage>.write == own && !HasOurs(WriteAll) && LoggedCount("another plugin (some.plugin) changes FpcServerPositionDistributor.WriteAll.") == 1, "a plugin FeatherLab does not know: left alone, with a warning");
         UnpatchAll("some.plugin");
 
         // CedMod fails for one player.
@@ -594,14 +594,14 @@ public static partial class Harness
                 try { h.FakeConnection.Send(new FpcPositionMessage(h)); }
                 catch (Exception e) { if (e.ToString().Contains("fake broken CedMod " + hubs.Count)) thrown++; }
         }
-        Check(thrown == 10 && UpdatesOn && LoggedCount("player updates failed") == 0 && NoWarnings(), "CedMod's code fails for one player: the game gets its error as without SLPerf (" + thrown + " times), and SLPerf goes on");
+        Check(thrown == 10 && UpdatesOn && LoggedCount("player updates failed") == 0 && NoWarnings(), "CedMod's code fails for one player: the game gets its error as without FeatherLab (" + thrown + " times), and FeatherLab goes on");
         Check(GetF(T("PlayerLoop"), "Only") == null, "nobody's list is left behind");
         UnpatchAll(CedModId);
 
-        // CedMod starts after SLPerf, and is taken off again.
+        // CedMod starts after FeatherLab, and is taken off again.
         Start(NoCleanup, false);
         hubs = GuestServer(new System.Random(6), 12);
-        Check(UpdatesOn && !Logged("works together"), "SLPerf alone");
+        Check(UpdatesOn && !Logged("works together"), "FeatherLab alone");
         PatchAll(CedModId, typeof(CedModMain).Assembly);
         Run(1.1);
         Check(UpdatesOn && LoggedCount("fast_player_updates works together with CedMod's wallhack protection.") == 1 && HasOurs(CedPrefix), "CedMod comes later: together within a second");
@@ -654,9 +654,9 @@ public static partial class Harness
             NetworkConnection.RecordSent = false;
             string got = string.Join(", ", me.FakeConnection.Sent.Select(m => m.Substring(0, m.IndexOf('@'))).ToArray());
             if (with == 1) Check(got == "RoleSyncInfo, VoiceMessage" && PlayerEvents.VoiceListeners == 2, "starts to talk on the radio: heard from the first piece of voice on (" + got + ")");
-            else Check(got == "" && PlayerEvents.VoiceListeners == 1, "(a plugin with CedMod's rule but not CedMod's name would drop the first piece: SLPerf listens early only with CedMod)");
+            else Check(got == "" && PlayerEvents.VoiceListeners == 1, "(a plugin with CedMod's rule but not CedMod's name would drop the first piece: FeatherLab listens early only with CedMod)");
             Reload(c => { NoCleanup(c); SetF(c, "HideFarPlayers", false); });
-            Check(PlayerEvents.VoiceListeners == 1, "hide_far_players off: SLPerf does not listen");
+            Check(PlayerEvents.VoiceListeners == 1, "hide_far_players off: FeatherLab does not listen");
             Reload(NoCleanup);
             Check(PlayerEvents.VoiceListeners == 1 + with, "on again");
             Plug.Disable(); Plug = null;
@@ -686,7 +686,7 @@ public static partial class Harness
         PatchAll(ExiledId, typeof(ExPlayer).Assembly);
         Check(OwnersOf(WriteAll).SequenceEqual(new[] { ExiledId }), "EXILED's own patches are on the game's position updates");
         Start(NoCleanup, false);
-        Check(UpdatesOn && LoggedCount("fast_player_updates works together with EXILED's ghost mode and fake roles.") == 1 && NoWarnings(), "SLPerf works together with them, and says so once");
+        Check(UpdatesOn && LoggedCount("fast_player_updates works together with EXILED's ghost mode and fake roles.") == 1 && NoWarnings(), "FeatherLab works together with them, and says so once");
         FpcServerPositionDistributor.RoleSyncEvent += Exiled.Events.Handlers.Internal.Round.OnRoleSyncEvent;
         GuestsSame("EXILED", 60, Ghosts);
         FpcServerPositionDistributor.RoleSyncEvent -= Exiled.Events.Handlers.Internal.Round.OnRoleSyncEvent;

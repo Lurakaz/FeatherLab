@@ -1,4 +1,4 @@
-// Fake 0Harmony for the SLPerf harness, with the parts of Harmony 2's public API SLPerf uses (checked against the Harmony
+// Fake 0Harmony for the FeatherLab harness, with the parts of Harmony 2's public API FeatherLab uses (checked against the Harmony
 // source, github.com/pardeike/Harmony): CodeInstruction (fields opcode, operand, labels), HarmonyMethod(MethodInfo),
 // Harmony(string), Patch(original, prefix, postfix, transpiler, finalizer), Unpatch(MethodBase, MethodInfo), UnpatchAll(string),
 // GetPatchInfo(MethodBase).Owners. Prefixes are only kept; the harness runs a method with them through FakeRun.
@@ -6,7 +6,7 @@
 // generic arguments, branch targets as labels defined on the new method's ILGenerator), runs every transpiler of the method
 // in order, and emits the result into a new method (here a DynamicMethod the harness can call). Like Harmony's shared state,
 // the stored state of a method changes only when building the new method succeeds.
-// Its version is deliberately not 0.0.0.0, to check that SLPerf (compiled against a 0.0.0.0 stub) binds to any version.
+// Its version is deliberately not 0.0.0.0, to check that FeatherLab (compiled against a 0.0.0.0 stub) binds to any version.
 using System;
 using System.Collections.Generic;
 using System.Linq;

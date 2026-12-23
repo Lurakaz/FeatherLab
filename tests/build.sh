@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
-# Builds stand-ins for the game, Mirror and LabAPI, and runs every scenario against the real SLPerf.dll under Mono, for each
+# Builds stand-ins for the game, Mirror and LabAPI, and runs every scenario against the real FeatherLab.dll under Mono, for each
 # game version whose dedicated server is given:
 #   SL14_REFERENCES=<14.2 server>/SCPSL_Data/Managed SL15_REFERENCES=<15.0 server>/SCPSL_Data/Managed tests/build.sh
-# The methods SLPerf takes the place of are the game's own, copied out of the server's DLLs into the stand-ins (graft/Graft.cs,
+# The methods FeatherLab takes the place of are the game's own, copied out of the server's DLLs into the stand-ins (graft/Graft.cs,
 # graft/game.txt); everything else is as small as the tests need. The sets (14.2 has all of them, 15.0 the first and the last two):
 #   (none)        the normal stand-ins, no Harmony installed
-#   no079         a game update removed or changed members SLPerf uses (SCP-079's camera, ThrownProjectile, the toys' movement
+#   no079         a game update removed or changed members FeatherLab uses (SCP-079's camera, ThrownProjectile, the toys' movement
 #                 smoothing, Mirror's sync interval, the vision layer mask, SCP-3114's disguise, the ammo box limit, the game's
-#                 interest management, Unity's canvas, and the code of the methods SLPerf takes the place of)
-#   notimesample  a Mirror without TimeSample, and with a way to decide who gets an object that SLPerf does not know; and a game
+#                 interest management, Unity's canvas, and the code of the methods FeatherLab takes the place of)
+#   notimesample  a Mirror without TimeSample, and with a way to decide who gets an object that FeatherLab does not know; and a game
 #                 whose flash has other code
 #   harmonydebug  Harmony loaded, but the game's shot queue compiled without optimizations (different IL)
 #   harmony       the normal stand-ins with a (fake) Harmony 2 loaded the way LabAPI loads dependencies
 #   guests        only with the variables below: CedMod's and EXILED's own patches of the position updates, compiled from their
-#                 source and applied with a real Harmony 2, together with SLPerf
+#                 source and applied with a real Harmony 2, together with FeatherLab
 #   HARMONY=<a real 0Harmony.dll>  CEDMOD14=, CEDMOD15=<folder with CedMod's FpcServerPositionDistributorPatch.cs for that version>
 #   EXILED14=, EXILED15=<folder with EXILED's GhostModePatch.cs and RoleSyncExtraFunctionality.cs for that version>
 # SETS="main harmony guests" runs only some of them (main is everything but the last two).
@@ -48,7 +48,7 @@ build_set() { # <14|15> <dir> <defines, ;-separated> <optimize +/-> <graft: yes/
   roslyn -target:library "$d" -optimize$opt -nowarn:169,649,414,67,649 -out:"$out"/$game.dll -r:"$out"/UnityEngine.CoreModule.dll -r:"$out"/UnityEngine.PhysicsModule.dll -r:"$out"/Mirror.dll \
     -r:"$out"/UnityEngine.AnimationModule.dll -r:"$out"/Pooling.dll -r:"$out"/CommandSystem.Core.dll fake/AssemblyCSharp.cs fake/Players.cs fake/Effects.cs fake/Firearms.cs fake/Models.cs fake/Map.cs fake/Scene.cs "${more[@]}"
   mcs -nologo -target:library "$d" -nowarn:169,649,414 -out:"$out"/LabApi.dll -r:System.Core.dll -r:"$out"/UnityEngine.CoreModule.dll -r:"$out"/UnityEngine.PhysicsModule.dll -r:"$out"/Mirror.dll -r:"$out"/CommandSystem.Core.dll -r:"$out"/Pooling.dll -r:"$out"/$game.dll fake/LabApi.cs
-  cp ../artifacts/plugin$v/SLPerf.dll "$out"/
+  cp ../artifacts/plugin$v/FeatherLab.dll "$out"/
   if [ "$graft" = yes ]; then
     local refs="SL${v}_REFERENCES"
     local skip="-"; [[ "$defs" == *NO_TIMESAMPLE* ]] && skip="RebuildObserversDefault|Flashed Update"
@@ -76,7 +76,7 @@ guests() { # <14|15> <dir>: CedMod's and EXILED's own patches, compiled like the
   for a in UnityEngine.CoreModule UnityEngine.UIModule Unity.RenderPipelines.Core.Runtime UnityEngine.PhysicsModule UnityEngine.AnimationModule Pooling Mirror CommandSystem.Core $game LabApi CedModV3 Exiled.Events; do all+=(-r:"$out"/$a.dll); done
   roslyn -target:exe "$d" -nowarn:169,649,414,219,168,1701,1702,162,8632 -out:"$out"/harness.exe "${all[@]}" run/*.cs guests/Guests.cs
 }
-run() { mono "$1"/harness.exe "$1"/SLPerf.dll "$2" "${ARGS[@]}" || status=1; }
+run() { mono "$1"/harness.exe "$1"/FeatherLab.dll "$2" "${ARGS[@]}" || status=1; }
 ARGS=("$@")
 status=0
 want() { [[ -z "${SETS:-}" || " $SETS " == *" $1 "* ]]; }

@@ -1,5 +1,5 @@
-// Scenarios for the parts of SLPerf that take over a piece of the game's own work: player updates, object updates, idle status
-// effects, frozen bodies, and "slperf set". The game's methods they are compared with are the real ones (graft/Graft.cs).
+// Scenarios for the parts of FeatherLab that take over a piece of the game's own work: player updates, object updates, idle status
+// effects, frozen bodies, and "featherlab set". The game's methods they are compared with are the real ones (graft/Graft.cs).
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -295,10 +295,10 @@ public static partial class Harness
     static object Updates { get { return T("PlayerUpdates"); } }
     static bool UpdatesOn { get { return (bool)GetF(Updates, "On"); } }
 
-    /// <summary>The game's way first, then, from the same state, SLPerf's. Null when every byte and the remembered state agree.</summary>
+    /// <summary>The game's way first, then, from the same state, FeatherLab's. Null when every byte and the remembered state agree.</summary>
     static string BothWays(List<ReferenceHub> hubs, int seed, out int bytes)
     {
-        Action<NetworkWriter, FpcPositionMessage> slperf = Writer<FpcPositionMessage>.write;
+        Action<NetworkWriter, FpcPositionMessage> featherlab = Writer<FpcPositionMessage>.write;
         SentState before = Save(hubs);
         NetworkConnection.RecordSent = true;
         UnityEngine.Random.FakeSeed(seed);
@@ -307,7 +307,7 @@ public static partial class Harness
         string game = TakeSent(hubs), gameState = Text(Save(hubs));
         Load(before);
         UnityEngine.Random.FakeSeed(seed);
-        Writer<FpcPositionMessage>.write = slperf;
+        Writer<FpcPositionMessage>.write = featherlab;
         FpcServerPositionDistributor.FakeLateUpdate();
         string ours = TakeSent(hubs), ourState = Text(Save(hubs));
         NetworkConnection.RecordSent = false;
@@ -322,12 +322,12 @@ public static partial class Harness
         for (int i = 0; i < Math.Max(x.Length, y.Length); i++)
         {
             string p = i < x.Length ? x[i] : "<nothing>", q = i < y.Length ? y[i] : "<nothing>";
-            if (p != q) return "      the game: " + p + "\n      SLPerf:   " + q;
+            if (p != q) return "      the game: " + p + "\n      FeatherLab:   " + q;
         }
         return "?";
     }
 
-    static readonly List<string> SlperfListener = new List<string>();
+    static readonly List<string> FeatherlabListener = new List<string>();
 
     static void PlayerUpdatesSame()
     {
@@ -338,7 +338,7 @@ public static partial class Harness
         for (int seed = 1; seed <= 60 && wrong == null; seed++)
         {
             Start(c => { NoCleanup(c); SetF(c, "RestIdleEffects", false); SetF(c, "HideFarPlayers", false); }, false);
-            if (seed == 1) Check(UpdatesOn && Writer<FpcPositionMessage>.write.Method.DeclaringType == (Type)Updates, "on by default: the game's code is as expected and SLPerf writes the position messages (" + GetF(Updates, "Why") + ")");
+            if (seed == 1) Check(UpdatesOn && Writer<FpcPositionMessage>.write.Method.DeclaringType == (Type)Updates, "on by default: the game's code is as expected and FeatherLab writes the position messages (" + GetF(Updates, "Why") + ")");
             var r = new System.Random(seed);
             NextNetId = 1;
             var hubs = new List<ReferenceHub> { NewPlayer(Kind.Host) };
@@ -366,7 +366,7 @@ public static partial class Harness
             if (seed % 4 == 1) PlayerEvents.ValidatedVisibility -= listener;
             if (seed % 5 == 1) FpcServerPositionDistributor.RoleSyncEvent -= spoof;
             roles += hubs.Sum(h => h.roleManager.PreviouslySentRole.Values.Count(x => x == RoleTypeId.Spectator));
-            if (!UpdatesOn || (int)GetF(Updates, "_differences") != 0) wrong = wrong ?? "SLPerf turned itself off: " + GetF(Updates, "Why");
+            if (!UpdatesOn || (int)GetF(Updates, "_differences") != 0) wrong = wrong ?? "FeatherLab turned itself off: " + GetF(Updates, "Why");
             servers++;
         }
         Check(wrong == null, wrong ?? servers + " random servers, " + ticks + " ticks, " + (size / 1000000) + " MB of messages as text: every message, its order and what is remembered are the same");
@@ -393,7 +393,7 @@ public static partial class Harness
                 if (way == 0) slow += ms / 5; else quick += ms / 5;
             }
         Writer<FpcPositionMessage>.write = fast;
-        Console.WriteLine("  note  40 players, one tick: the game's way " + slow.ToString("0.000") + " ms, SLPerf's " + quick.ToString("0.000") + " ms (in this test rig, not on a server)");
+        Console.WriteLine("  note  40 players, one tick: the game's way " + slow.ToString("0.000") + " ms, FeatherLab's " + quick.ToString("0.000") + " ms (in this test rig, not on a server)");
         Check(quick < slow, "less work than the game's way");
         int made = PlayerValidatedVisibilityEventArgs.Made;
         Time.frameCount++;
@@ -414,7 +414,7 @@ public static partial class Harness
     {
         Console.WriteLine("== player updates: safety");
         Start(NoCleanup, false);
-        Check(Transparent, "transparent: players get the same as without SLPerf");
+        Check(Transparent, "transparent: players get the same as without FeatherLab");
         NextNetId = 1;
         var hubs = new List<ReferenceHub>();
         for (int i = 0; i < 8; i++) { ReferenceHub h = NewPlayer(i < 6 ? Kind.Human : Kind.Scp); hubs.Add(h); Place(h, V(i * 12, 0, 0)); }
@@ -427,7 +427,7 @@ public static partial class Harness
         Plug.Disable(); Plug = null;
         Check(Writer<FpcPositionMessage>.write == own, "plugin disabled: the game's own writer is back");
 
-        // A wrong answer: SLPerf's idea of the distances is broken on purpose, so its own check must find it.
+        // A wrong answer: FeatherLab's idea of the distances is broken on purpose, so its own check must find it.
         Start(NoCleanup, false);
         hubs.Clear(); NextNetId = 1;
         for (int i = 0; i < 8; i++) { ReferenceHub h = NewPlayer(Kind.Human); hubs.Add(h); Place(h, V(i * 12, 0, 0)); }
@@ -458,7 +458,7 @@ public static partial class Harness
         NetworkConnection.RecordSent = false;
         string positions = hubs[2].FakeConnection.Sent.Last(m => m.StartsWith("FpcPositionMessage"));
         Check(positions.Contains(": 05-00-"), "it fails in the middle of a player's message: the game writes all 5 players for that player instead (" + positions.Length + " characters)");
-        Check(positions.Split('-').Length >= 5 * (1 + 1 + 7 + 4), "with every position in full, since it cannot know what SLPerf had only noted as sent");
+        Check(positions.Split('-').Length >= 5 * (1 + 1 + 7 + 4), "with every position in full, since it cannot know what FeatherLab had only noted as sent");
         Check(UpdatesOn && LoggedCount("player updates failed") == 1, "one failure is reported and does not turn it off");
         asked = 0; Time.frameCount++; FpcServerPositionDistributor.FakeLateUpdate();
         asked = 0; Time.frameCount++; FpcServerPositionDistributor.FakeLateUpdate();
@@ -467,23 +467,23 @@ public static partial class Harness
 
         // Something else already writes the messages.
         if (Plug != null) { Plug.Disable(); Plug = null; }
-        ResetWorld(); ResetSLPerfStatics();
+        ResetWorld(); ResetFeatherLabStatics();
         Action<NetworkWriter, FpcPositionMessage> other = (w, m) => { };
         Writer<FpcPositionMessage>.write = other;
         SetFile(NewConfig());
-        Plug = (LabApi.Loader.Features.Plugins.Plugin)Activator.CreateInstance(T("SLPerfPlugin"));
+        Plug = (LabApi.Loader.Features.Plugins.Plugin)Activator.CreateInstance(T("FeatherLabPlugin"));
         Plug.LoadConfigs(); Plug.Enable();
         Check(Writer<FpcPositionMessage>.write == other && !UpdatesOn && Logged("fast_player_updates is off until the next restart: something else already writes the position messages"), "another plugin already writes them: left alone, with a warning");
 
         // The game sets its writer later than the plugin starts.
         Plug.Disable(); Plug = null;
-        ResetWorld(); ResetSLPerfStatics();
+        ResetWorld(); ResetFeatherLabStatics();
         Writer<FpcPositionMessage>.write = null;
         GameObject.AllBehaviours.Clear();
         SetFile(NewConfig());
-        Plug = (LabApi.Loader.Features.Plugins.Plugin)Activator.CreateInstance(T("SLPerfPlugin"));
+        Plug = (LabApi.Loader.Features.Plugins.Plugin)Activator.CreateInstance(T("FeatherLabPlugin"));
         Plug.LoadConfigs(); Plug.Enable();
-        Driver = GameObject.AllBehaviours.First(c => c.GetType().FullName == "SLPerf.Driver");
+        Driver = GameObject.AllBehaviours.First(c => c.GetType().FullName == "FeatherLab.Driver");
         Run(2);
         Check(!UpdatesOn && Writer<FpcPositionMessage>.write == null, "the game has not set its writer yet: waits");
         Writer<FpcPositionMessage>.write = own;
@@ -491,7 +491,7 @@ public static partial class Harness
         Check(UpdatesOn && Writer<FpcPositionMessage>.write != own, "and takes its place once it is there");
         for (int i = 0; i < 3; i++) Place(NewPlayer(Kind.Human), V(i, 0, 0));
         for (int t = 0; t < 130; t++) { FpcServerPositionDistributor.FakeLateUpdate(); Frame(1.0 / 60); }
-        Check(System.Text.RegularExpressions.Regex.IsMatch(Status(), @"Player updates: SLPerf's, [0-9.]+ ms per tick for 2 players; "), Line(Status(), "Player updates"));
+        Check(System.Text.RegularExpressions.Regex.IsMatch(Status(), @"Player updates: FeatherLab's, [0-9.]+ ms per tick for 2 players; "), Line(Status(), "Player updates"));
     }
 
 #if SL15
@@ -667,7 +667,7 @@ public static partial class Harness
         GiveRadio(me, true); GiveRadio(other, true);
         Place(me, V(0, 0, 0)); Place(other, V(45, 0, 0)); Place(scp, V(0, 0, 45));
         Ticks(1);
-        Check(FpcServerPositionDistributor.GetVisibleRole(me, other) == RoleTypeId.ClassD && KnownRole(me, other) == RoleTypeId.Spectator, "a human 45 m away nobody can see: on every player's game without SLPerf, on nobody's with it, radio or not");
+        Check(FpcServerPositionDistributor.GetVisibleRole(me, other) == RoleTypeId.ClassD && KnownRole(me, other) == RoleTypeId.Spectator, "a human 45 m away nobody can see: on every player's game without FeatherLab, on nobody's with it, radio or not");
         Check(KnownRole(scp, other) == RoleTypeId.ClassD && KnownRole(me, scp) == RoleTypeId.Scp173, "SCPs keep them, and SCPs are always sent");
         Place(other, V(41, 0, 0)); Ticks(1);
         Check(KnownRole(me, other) == RoleTypeId.Spectator, "41 m: still hidden");
@@ -845,7 +845,7 @@ public static partial class Harness
         var foreign = new FogControl(); foreign.enabled = false;
         EffectPlayer(foreign);
         EffectFrames(5);
-        Check((int)GetF(GetF(T("Core"), "Effects"), "Off") == 1, "a component another plugin switched off is not SLPerf's");
+        Check((int)GetF(GetF(T("Core"), "Effects"), "Off") == 1, "a component another plugin switched off is not FeatherLab's");
         ReferenceHub second = ReferenceHub.AllHubs.Last();
         ReferenceHub.AllHubs.Remove(second);
         foreach (StatusEffectBase e in second.playerEffectsController.AllEffects) e.FakeDestroyed = true;
@@ -853,7 +853,7 @@ public static partial class Harness
         Check(Status().Contains("1 effect component") || Status().Contains("1 effect components"), "a player who left is forgotten: " + Line(Status(), "Status effects"));
         Reload(c => { NoCleanup(c); SetF(c, "RestIdleEffects", false); });
         EffectFrames(1.1);
-        Check(fog.enabled && !foreign.enabled && StatusEffectBase.FakeSubscribers == 0, "turned off by a reload: SLPerf's are on again, the other plugin's not, and it no longer listens");
+        Check(fog.enabled && !foreign.enabled && StatusEffectBase.FakeSubscribers == 0, "turned off by a reload: FeatherLab's are on again, the other plugin's not, and it no longer listens");
         Reload(NoCleanup);
         EffectFrames(5);
         Check(!fog.enabled, "on again");
@@ -861,7 +861,7 @@ public static partial class Harness
         Check(fog.enabled && StatusEffectBase.FakeSubscribers == 0, "plugin disabled: everything on");
     }
 
-    /// <summary>The same player twice: with SLPerf, and with the game's own code in every frame (SLPerf does not know that one).</summary>
+    /// <summary>The same player twice: with FeatherLab, and with the game's own code in every frame (FeatherLab does not know that one).</summary>
     sealed class EffectTwin
     {
         public ReferenceHub Ours, Game;
@@ -903,7 +903,7 @@ public static partial class Harness
     {
         Console.WriteLine("== effects with per-frame code of their own, compared with the game's code");
         Start(NoCleanup, false);
-        Check(NoWarnings() && !Logged("rest_idle_effects leaves"), "the game's code is the one SLPerf knows");
+        Check(NoWarnings() && !Logged("rest_idle_effects leaves"), "the game's code is the one FeatherLab knows");
         var twins = new List<EffectTwin>();
         for (int i = 0; i < 12; i++)
             twins.Add(new EffectTwin(() => new StatusEffectBase[] { new AmnesiaItems(), new Fade(), new Flashed(), new Scp1344Detected(), new Scp1853() }, () => new FakeFpcRole()));
@@ -919,7 +919,7 @@ public static partial class Harness
                 {
                     calls++;
                     if (!t.OurEffects[i].enabled) rested++;
-                    if (wrong == null && TextOf(t.OurEffects[i]) != TextOf(t.GameEffects[i])) wrong = "SLPerf: " + TextOf(t.OurEffects[i]) + ", the game: " + TextOf(t.GameEffects[i]);
+                    if (wrong == null && TextOf(t.OurEffects[i]) != TextOf(t.GameEffects[i])) wrong = "FeatherLab: " + TextOf(t.OurEffects[i]) + ", the game: " + TextOf(t.GameEffects[i]);
                 }
             }
         };
@@ -973,14 +973,14 @@ public static partial class Harness
         EffectPlayer(flash, amnesia, plain, cold, new Vitality(), new SpawnProtected(), new RainbowTaste()).roleManager.FakeRole = new FakeFpcRole();
         EffectFrames(6);
         Check(flash.enabled && !amnesia.enabled && !plain.enabled && !cold.enabled, "that one keeps running, all others rest");
-        Check(LoggedCount("[INFO] [SLPerf] rest_idle_effects leaves Flashed on: Flashed.Update is not the code this SLPerf was written for (") == 1 && !Logged("[WARN] [SLPerf] rest_idle_effects") && !Logged("idle effects failed"), "one line in the console says so");
+        Check(LoggedCount("[INFO] [FeatherLab] rest_idle_effects leaves Flashed on: Flashed.Update is not the code this FeatherLab was written for (") == 1 && !Logged("[WARN] [FeatherLab] rest_idle_effects") && !Logged("idle effects failed"), "one line in the console says so");
     }
 
     static void HypothermiaTest()
     {
         Console.WriteLine("== hypothermia, compared with the game's own code");
         Writer<HumeShieldSubEffect.HumeBlockMsg>.write = (w, m) => { };
-        // Where the game's scripts run: after SLPerf's Update but with the jars before it, all before it, all after it.
+        // Where the game's scripts run: after FeatherLab's Update but with the jars before it, all before it, all after it.
         foreach (int order in new[] { 0, 1, 2 })
         {
             LoopAtStart = BuildLoop;
@@ -1064,7 +1064,7 @@ public static partial class Harness
                     if (order == 0)
                     {
                         for (int i = 0; i < t.OurEffects.Length && wrong == null; i++)
-                            if (TextOf(t.OurEffects[i]) != TextOf(t.GameEffects[i])) wrong = "frame " + frame + ", player " + t.Ours.netId + ":\n SLPerf   " + TextOf(t.OurEffects[i]) + "\n the game " + TextOf(t.GameEffects[i]);
+                            if (TextOf(t.OurEffects[i]) != TextOf(t.GameEffects[i])) wrong = "frame " + frame + ", player " + t.Ours.netId + ":\n FeatherLab   " + TextOf(t.OurEffects[i]) + "\n the game " + TextOf(t.GameEffects[i]);
                         continue;
                     }
                     if (ours.Intensity != games.Intensity) late++;
@@ -1117,7 +1117,7 @@ public static partial class Harness
         future.FakeParts(future.SubEffects.Concat(new HypothermiaSubEffectBase[] { new FakeNewSubEffect() }).ToArray());
         EffectPlayer(future, new Vitality(), new SpawnProtected(), new RainbowTaste()).roleManager.FakeRole = new FakeFpcRole();
         Run(6);
-        Check(!mine.enabled && future.enabled, "hypothermia with a part SLPerf does not know (a game update): never at rest");
+        Check(!mine.enabled && future.enabled, "hypothermia with a part FeatherLab does not know (a game update): never at rest");
         GameUpdateAfter = null;
         Scp244DeployablePickup.Instances.Clear();
         LoopAtStart = null;
@@ -1289,10 +1289,10 @@ public static partial class Harness
         Human(V(0, 300, 0));
         SetMirror(0.0002, 0.0005, 0.0049);
         Run(5);
-        Check(UnityEngine.LowLevel.PlayerLoop.FakeSets == 0 && Status().Contains("busy at least 4.9 ms per frame") && Status().Contains("\n  Each frame: not measured part by part (this Unity's frame has no PostLateUpdate where SLPerf expects it).\n"),
+        Check(UnityEngine.LowLevel.PlayerLoop.FakeSets == 0 && Status().Contains("busy at least 4.9 ms per frame") && Status().Contains("\n  Each frame: not measured part by part (this Unity's frame has no PostLateUpdate where FeatherLab expects it).\n"),
               "a Unity whose frame has no PostLateUpdate: nothing is changed, the status says why");
 
-        // Another Unity that keeps its wait where SLPerf measures.
+        // Another Unity that keeps its wait where FeatherLab measures.
         LoopAtStart = BuildLoop;
         Start(NoCleanup);
         LoopAtStart = null;
@@ -1325,16 +1325,16 @@ public static partial class Harness
         Check(!Logged("FrameForge"), "not installed: not a word");
         AppDomain.CurrentDomain.DefineDynamicAssembly(new AssemblyName("FrameForge"), System.Reflection.Emit.AssemblyBuilderAccess.Run);
         Start(NoCleanup);
-        Check(LoggedCount("[WARN] [SLPerf] FrameForge is installed too. SLPerf has everything of FrameForge that helped in the tests, and both change the same code of the game: remove FrameForge.dll and restart the server.") == 1, "installed: one warning");
+        Check(LoggedCount("[WARN] [FeatherLab] FrameForge is installed too. FeatherLab has everything of FrameForge that helped in the tests, and both change the same code of the game: remove FrameForge.dll and restart the server.") == 1, "installed: one warning");
     }
 
     static void InstalledTwice()
     {
         Console.WriteLine("== installed twice");
-        // The other copy: an assembly of the same name with SLPerf's own switch in it.
-        var name = new AssemblyName("SLPerf") { Version = new Version(1, 0, 3, 0) };
+        // The other copy: an assembly of the same name with FeatherLab's own switch in it.
+        var name = new AssemblyName("FeatherLab") { Version = new Version(1, 0, 3, 0) };
         var assembly = AppDomain.CurrentDomain.DefineDynamicAssembly(name, System.Reflection.Emit.AssemblyBuilderAccess.Run);
-        var type = assembly.DefineDynamicModule("SLPerf").DefineType("SLPerf.Core", TypeAttributes.Class | TypeAttributes.NotPublic | TypeAttributes.Abstract | TypeAttributes.Sealed);
+        var type = assembly.DefineDynamicModule("FeatherLab").DefineType("FeatherLab.Core", TypeAttributes.Class | TypeAttributes.NotPublic | TypeAttributes.Abstract | TypeAttributes.Sealed);
         type.DefineField("Enabled", typeof(bool), FieldAttributes.Public | FieldAttributes.Static);
         FieldInfo enabled = type.CreateType().GetField("Enabled");
         Start(NoCleanup);
@@ -1344,8 +1344,8 @@ public static partial class Harness
         Start(NoCleanup);
         Run(3);
         Check(!UpdatesOn && Driver == null && Writer<FpcPositionMessage>.write == own && Transparent && ServerEvents.Subscribers == 0 && PlayerEvents.Subscribers == 0, "it is: this one touches nothing");
-        Check(LoggedCount("[ERROR] [SLPerf] SLPerf is installed twice. SLPerf 1.0.3 is running already, so this one (" + Version + ") does nothing. Keep one SLPerf.dll in LabAPI's plugins folders and restart the server.") == 1, "and says so once");
-        Check(Command(new FakeSender { Perms = (PlayerPermissions)~0UL }, "slperf").Length > 0 && Command(new FakeSender { Perms = (PlayerPermissions)~0UL }, "slperf", "ready") == "Ready.", "its command still answers");
+        Check(LoggedCount("[ERROR] [FeatherLab] FeatherLab is installed twice. FeatherLab 1.0.3 is running already, so this one (" + Version + ") does nothing. Keep one FeatherLab.dll in LabAPI's plugins folders and restart the server.") == 1, "and says so once");
+        Check(Command(new FakeSender { Perms = (PlayerPermissions)~0UL }, "featherlab").Length > 0 && Command(new FakeSender { Perms = (PlayerPermissions)~0UL }, "featherlab", "ready") == "Ready.", "its command still answers");
         enabled.SetValue(null, false);
         Start(NoCleanup);
         Check(UpdatesOn && Driver != null, "without it: as always");
@@ -1490,51 +1490,51 @@ public static partial class Harness
         Check(toys.Where(t => !t.Destroyed).All(t => t.FakeBase.enabled && !t.IsStatic), "plugin disabled: every toy on and as its plugin made it");
     }
 
-    // ---- slperf set --------------------------------------------------------------------------------------------------------------------------
+    // ---- featherlab set --------------------------------------------------------------------------------------------------------------------------
 
     static void LiveConfigTest()
     {
-        Console.WriteLine("== slperf set");
+        Console.WriteLine("== featherlab set");
         Start(NoCleanup);
         var admin = new FakeSender { Perms = PlayerPermissions.ServerConfigs };
-        string r = Command(new FakeSender(), "slperf", "set");
+        string r = Command(new FakeSender(), "featherlab", "set");
         Check(LastCommandOk && r.Contains("\n  fast_player_updates: true\n") && r.Contains("\n  far_player_distance: 40\n") && r.Contains("\n  skip_server_visuals: true\n") && r.Contains("\n  body_cleanup.max_count: 30\n") && r.Contains("\n  never_hide_items: MicroHID,SCP244a,SCP244b\n") &&
               r.Contains("\n  shot_queue_timeout_seconds: 2.5\n"), "lists every setting with its value");
-        r = Command(new FakeSender(), "slperf", "set", "fast_player_updates", "false");
+        r = Command(new FakeSender(), "featherlab", "set", "fast_player_updates", "false");
         Check(!LastCommandOk && r.Contains("Required permission: ServerConfigs") && UpdatesOn, "changing one needs the ServerConfigs permission");
-        r = Command(admin, "slperf", "set", "fast_player_updates", "false");
+        r = Command(admin, "featherlab", "set", "fast_player_updates", "false");
         Check(LastCommandOk && r == "fast_player_updates is now false, until the next restart or config reload (config.yml is unchanged)." && !UpdatesOn, r);
-        r = Command(admin, "slperf", "set", "FAST_PLAYER_UPDATES", "on");
+        r = Command(admin, "featherlab", "set", "FAST_PLAYER_UPDATES", "on");
         Check(LastCommandOk && UpdatesOn, "names and values in any case; on/off work too");
         var toy = new AdminToy();
-        Command(admin, "slperf", "set", "static_toys_after_seconds", "0");
+        Command(admin, "featherlab", "set", "static_toys_after_seconds", "0");
         Run(30);
         Check(!toy.IsStatic, "a number: static_toys_after_seconds 0");
-        r = Command(admin, "slperf", "set", "static_toys_after_seconds", "2");
+        r = Command(admin, "featherlab", "set", "static_toys_after_seconds", "2");
         Check(LastCommandOk && r.Contains("static_toys_after_seconds: 2 is outside 5 to 3600; using 5."), "a value outside its range is corrected and said so");
-        r = Command(admin, "slperf", "set", "never_hide_items", "Medkit,Coin");
-        Check(LastCommandOk && Command(new FakeSender(), "slperf", "set").Contains("\n  never_hide_items: Medkit,Coin\n"), "a list");
-        r = Command(admin, "slperf", "set", "body_cleanup.max_count", "12");
+        r = Command(admin, "featherlab", "set", "never_hide_items", "Medkit,Coin");
+        Check(LastCommandOk && Command(new FakeSender(), "featherlab", "set").Contains("\n  never_hide_items: Medkit,Coin\n"), "a list");
+        r = Command(admin, "featherlab", "set", "body_cleanup.max_count", "12");
         Check(LastCommandOk && ((int)GetF(GetF(GetF(T("Core"), "Settings"), "Bodies"), "MaxCount")) == 12, "a setting in a section");
-        r = Command(admin, "slperf", "set", "body_cleanup.enabled", "true");
+        r = Command(admin, "featherlab", "set", "body_cleanup.enabled", "true");
         Check(LastCommandOk && !(bool)GetF(T("Core"), "GameplayChangesAllowed") && Logged("stay off until the next restart"), "gameplay changes still cannot be turned on after the start");
-        r = Command(admin, "slperf", "set", "fast_player_updates", "maybe");
+        r = Command(admin, "featherlab", "set", "fast_player_updates", "maybe");
         Check(!LastCommandOk && r == "fast_player_updates takes true or false, not \"maybe\"." && UpdatesOn, r);
-        r = Command(admin, "slperf", "set", "bogus", "1");
-        Check(!LastCommandOk && r == "There is no setting \"bogus\". \"slperf set\" lists them.", r);
-        r = Command(admin, "slperf", "set", "body_cleanup", "1");
+        r = Command(admin, "featherlab", "set", "bogus", "1");
+        Check(!LastCommandOk && r == "There is no setting \"bogus\". \"featherlab set\" lists them.", r);
+        r = Command(admin, "featherlab", "set", "body_cleanup", "1");
         Check(!LastCommandOk, "a section is not a setting");
-        r = Command(admin, "slperf", "set", "fast_player_updates", "false", "rest_idle_effects", "false", "body_cleanup.max_count", "13");
+        r = Command(admin, "featherlab", "set", "fast_player_updates", "false", "rest_idle_effects", "false", "body_cleanup.max_count", "13");
         Check(LastCommandOk && r.StartsWith("fast_player_updates is now false, rest_idle_effects is now false, body_cleanup.max_count is now 13, until the next restart or config reload (config.yml is unchanged).") &&
               !UpdatesOn && !(bool)GetF(GetF(T("Core"), "Settings"), "RestIdleEffects") && (int)GetF(GetF(GetF(T("Core"), "Settings"), "Bodies"), "MaxCount") == 13, "several at once");
-        r = Command(admin, "slperf", "set", "fast_player_updates", "true", "rest_idle_effects", "perhaps");
+        r = Command(admin, "featherlab", "set", "fast_player_updates", "true", "rest_idle_effects", "perhaps");
         Check(!LastCommandOk && r == "rest_idle_effects takes true or false, not \"perhaps\". Nothing was changed." && !UpdatesOn, "one of them wrong: none is changed");
-        r = Command(admin, "slperf", "set", "fast_player_updates", "true", "rest_idle_effects");
-        Check(!LastCommandOk && r.StartsWith("Usage: slperf set <setting> <value>") && !UpdatesOn, "one without a value: none is changed");
-        r = Command(admin, "slperf", "set", "fast_player_updates", "true", "rest_idle_effects", "true");
+        r = Command(admin, "featherlab", "set", "fast_player_updates", "true", "rest_idle_effects");
+        Check(!LastCommandOk && r.StartsWith("Usage: featherlab set <setting> <value>") && !UpdatesOn, "one without a value: none is changed");
+        r = Command(admin, "featherlab", "set", "fast_player_updates", "true", "rest_idle_effects", "true");
         Check(LastCommandOk && UpdatesOn, "and back");
-        r = Command(admin, "slperf", "set", "fast_player_updates");
-        Check(!LastCommandOk && r.StartsWith("Usage: slperf set <setting> <value>"), "without a value: how to use it");
+        r = Command(admin, "featherlab", "set", "fast_player_updates");
+        Check(!LastCommandOk && r.StartsWith("Usage: featherlab set <setting> <value>"), "without a value: how to use it");
         Plug.LoadConfigs();
         Check((int)GetF(GetF(GetF(T("Core"), "Settings"), "Bodies"), "MaxCount") == 30 && (double)GetF(GetF(T("Core"), "Settings"), "StaticToysAfter") == 10, "a config reload brings config.yml's values back");
     }
@@ -1543,23 +1543,23 @@ public static partial class Harness
 
     static void OtherCode()
     {
-        Console.WriteLine("== a game update changed the methods SLPerf takes the place of");
+        Console.WriteLine("== a game update changed the methods FeatherLab takes the place of");
         Start(NoCleanup, false);
         Action<NetworkWriter, FpcPositionMessage> own = FpcMessagesReadersWriters.WriteFpcPositionMessage;
         Check(!UpdatesOn && Writer<FpcPositionMessage>.write == own, "player updates: the game's own code keeps running");
-        Check(LoggedCount("fast_player_updates is off: FpcServerPositionDistributor.WriteAll is not the code this SLPerf was written for (") == 1, "one warning that says which method");
+        Check(LoggedCount("fast_player_updates is off: FpcServerPositionDistributor.WriteAll is not the code this FeatherLab was written for (") == 1, "one warning that says which method");
         var fog = new FogControl();
         EffectPlayer(fog);
         Run(5);
-        Check(fog.enabled && LoggedCount("rest_idle_effects is off until the next restart: StatusEffectBase.Update is not the code this SLPerf was written for (") == 1, "idle effects: left as they are, with a warning");
+        Check(fog.enabled && LoggedCount("rest_idle_effects is off until the next restart: StatusEffectBase.Update is not the code this FeatherLab was written for (") == 1, "idle effects: left as they are, with a warning");
         var toy = new AdminToy();
         Run(80);
         Check(toy.IsStatic && toy.FakeBase.enabled && LoggedCount("Static toys stay switched on on the server: AdminToyBase.LateUpdate is not the code") == 1, "static toys: still made static, but not switched off");
         Check(Status().Contains("Player updates: the game's own (FpcServerPositionDistributor.WriteAll is not the code"), Line(Status(), "Player updates"));
-        Check(LoggedCount("[WARN] [SLPerf] rest_idle_doors is off until the next restart: BasicDoor.TargetStateChanged is not the code this SLPerf was written for (") == 1 && Status().Contains("Doors and lockers: animated in every frame (BasicDoor.TargetStateChanged is not the code"),
+        Check(LoggedCount("[WARN] [FeatherLab] rest_idle_doors is off until the next restart: BasicDoor.TargetStateChanged is not the code this FeatherLab was written for (") == 1 && Status().Contains("Doors and lockers: animated in every frame (BasicDoor.TargetStateChanged is not the code"),
               Line(Status(), "Doors and lockers"));
-        Check(LoggedCount("[WARN] [SLPerf] rest_unseen_players and player_animation_every_frames are off until the next restart: HitboxIdentity.IsEnemy is not the code this SLPerf was written for (") == 1, Line(Status(), "Players' animation"));
-        Check(LoggedCount("[INFO] [SLPerf] skip_server_visuals leaves something on: ") == 4 && LoggedCount("skip_server_visuals leaves something on: UnityEngine.Canvas was not found.") == 1 && !Logged("on the server failed"),
+        Check(LoggedCount("[WARN] [FeatherLab] rest_unseen_players and player_animation_every_frames are off until the next restart: HitboxIdentity.IsEnemy is not the code this FeatherLab was written for (") == 1, Line(Status(), "Players' animation"));
+        Check(LoggedCount("[INFO] [FeatherLab] skip_server_visuals leaves something on: ") == 4 && LoggedCount("skip_server_visuals leaves something on: UnityEngine.Canvas was not found.") == 1 && !Logged("on the server failed"),
               "what the server does for looks: left on, one line for each thing");
         Check(Status().Contains("  Also off: 0 screens and 0 turning parts on the map, 0 gun skins, 0 screen effects."), Line(Status(), "  Also off"));
     }
@@ -1570,7 +1570,7 @@ public static partial class Harness
 {
     sealed class Part : NetworkBehaviour { }
 
-    /// <summary>One of two copies of the same network world: one is sent by Mirror's own code, the other by SLPerf's.</summary>
+    /// <summary>One of two copies of the same network world: one is sent by Mirror's own code, the other by FeatherLab's.</summary>
     sealed class NetWorld
     {
         public readonly List<NetworkIdentity> Objects = new List<NetworkIdentity>();
@@ -1634,7 +1634,7 @@ public static partial class Harness
             }
         }
 
-        /// <summary>One frame, as SLPerf does it. The number of players Mirror's own code was run for.</summary>
+        /// <summary>One frame, as FeatherLab does it. The number of players Mirror's own code was run for.</summary>
         public int Frames(int count, Action before = null)
         {
             int own = 0;
@@ -1739,12 +1739,12 @@ public static partial class Harness
               ownPasses + " times, " + UnityEngine.Debug.Lines.Count + " lines), and for nobody else");
         quiet.Objects[7].FakeDestroyed = false;
         string status = Line(Status(), "Object updates");
-        Check(status == "Object updates: SLPerf's, 0.0 of 500 objects changed per frame.", status);
+        Check(status == "Object updates: FeatherLab's, 0.0 of 500 objects changed per frame.", status);
 
         for (int i = 0; i < 1000; i++) quiet.Spawn(rq);
         foreach (NetworkIdentity id in quiet.Objects) foreach (NetworkConnectionToClient c in quiet.Players) id.FakeAddObserver(c);
         var mirrors = (Action<NetworkConnectionToClient>)Delegate.CreateDelegate(typeof(Action<NetworkConnectionToClient>), BroadcastMethod);
-        var slperfs = (Func<NetworkConnectionToClient, bool>)Delegate.CreateDelegate(typeof(Func<NetworkConnectionToClient, bool>), ((Type)Objects).GetMethod("Broadcast", All));
+        var featherlabs = (Func<NetworkConnectionToClient, bool>)Delegate.CreateDelegate(typeof(Func<NetworkConnectionToClient, bool>), ((Type)Objects).GetMethod("Broadcast", All));
         var watch = new Stopwatch();
         double slow = 0;
         var quick = new List<double>();
@@ -1753,11 +1753,11 @@ public static partial class Harness
         {
             Frame(1.0 / 60);
             watch.Restart(); foreach (NetworkConnectionToClient c in quiet.Players) mirrors(c); if (f >= 240) slow += watch.Elapsed.TotalMilliseconds / 240;
-            watch.Restart(); foreach (NetworkConnectionToClient c in quiet.Players) if (slperfs(c)) { own++; mirrors(c); } if (f >= 240) quick.Add(watch.Elapsed.TotalMilliseconds);
+            watch.Restart(); foreach (NetworkConnectionToClient c in quiet.Players) if (featherlabs(c)) { own++; mirrors(c); } if (f >= 240) quick.Add(watch.Elapsed.TotalMilliseconds);
         }
         quick.Sort();
         Check(own == 0, "Mirror's own way through everything for everybody never runs");
-        Console.WriteLine("  note  30 players, 1,500 objects, one frame: Mirror's way " + slow.ToString("0.000") + " ms, SLPerf's " + quick[120].ToString("0.000") + " ms, and " + quick[quick.Count - 4].ToString("0.000") +
+        Console.WriteLine("  note  30 players, 1,500 objects, one frame: Mirror's way " + slow.ToString("0.000") + " ms, FeatherLab's " + quick[120].ToString("0.000") + " ms, and " + quick[quick.Count - 4].ToString("0.000") +
                           " ms in the frame a second in which it looks at everything (in this test rig, not on a server)");
         Check(quick[120] < slow / 20 && quick[quick.Count - 4] < slow, "far less work than Mirror's way, in every frame");
 
@@ -1780,7 +1780,7 @@ public static partial class Harness
             late.Add(quiet.Players.All(c => c.Sent.Count == 1) ? f : 9999);
         }
         Check(late.Take(3).All(f => f <= 60) && late.Take(3).Max() > 1 && late[3] == 1 && late[4] == 1 &&
-              LoggedCount("[INFO] [SLPerf] fast_object_updates reads its list of the network objects in every frame from now on: something was missing in it 3 times (it was found and sent within a second).") == 1 && NoWarnings(),
+              LoggedCount("[INFO] [FeatherLab] fast_object_updates reads its list of the network objects in every frame from now on: something was missing in it 3 times (it was found and sent within a second).") == 1 && NoWarnings(),
               "parts replaced behind its back: sent to everybody within a second (after " + string.Join(", ", late.Take(3).Select(f => f.ToString()).ToArray()) + " frames), and at once from the third time on");
         quiet.Sent();
 
@@ -1796,7 +1796,7 @@ public static partial class Harness
         Check(quiet.Players.All(c => c.Sent.Count == 1), "and it works at once when somebody is");
         quiet.Sent();
 
-        // Objects the players have that Mirror's own list does not: nothing SLPerf can know at once, so Mirror does the work again.
+        // Objects the players have that Mirror's own list does not: nothing FeatherLab can know at once, so Mirror does the work again.
         NetworkIdentity lost = quiet.Objects[12];
         lost.FakeParts = new NetworkBehaviour[] { new Part { FakeIdentity = lost, FakeValue = 6 } };
         NetworkServer.spawned.Remove(lost.netId);
@@ -1810,7 +1810,7 @@ public static partial class Harness
             waits.Add(quiet.Players.All(c => c.Sent.Count == 1) ? f : 9999);
         }
         Check(waits.Take(3).All(f => f <= 60) && waits[3] == 1 && waits[4] == 1 && !ObjectsOn &&
-              LoggedCount("[WARN] [SLPerf] fast_object_updates is off until the next restart: players have network objects that Mirror's own list of them does not have. Mirror's own code does the work, as without SLPerf.") == 1,
+              LoggedCount("[WARN] [FeatherLab] fast_object_updates is off until the next restart: players have network objects that Mirror's own list of them does not have. Mirror's own code does the work, as without FeatherLab.") == 1,
               "an object that is missing in Mirror's own list: sent to everybody within a second (after " + string.Join(", ", waits.Take(3).Select(f => f.ToString()).ToArray()) + " frames), and after the third time Mirror does all of it itself");
         quiet.Sent();
         NetworkConnection.RecordSent = false;
@@ -1831,7 +1831,7 @@ public static partial class Harness
         NetworkConnection.RecordSent = true;
         SetF(Objects, "_serialize", (Func<NetworkIdentity, NetworkConnectionToClient, NetworkWriter>)((i, c) => { throw new InvalidOperationException("fake Mirror failure"); }));
         for (int f = 0; f < 3; f++) { Frame(1.0 / 60); foreach (NetworkConnectionToClient c in bad.Players) Broadcast(c); one.FakeParts[0].SetSyncVarDirtyBit(1); }
-        Check(!ObjectsOn && LoggedCount("fast_object_updates is off until the next restart: it failed (InvalidOperationException") == 1, "Mirror's code fails three times when SLPerf calls it: off until the next restart, one warning");
+        Check(!ObjectsOn && LoggedCount("fast_object_updates is off until the next restart: it failed (InvalidOperationException") == 1, "Mirror's code fails three times when FeatherLab calls it: off until the next restart, one warning");
         bad.Sent();
         Frame(1.0 / 60);
         Check(PrefixesOn(BroadcastMethod).Count == 0, "and its patch is removed in the next frame");
@@ -1858,13 +1858,13 @@ public static partial class Harness
         PatchAs("some.plugin", visible, Other);
         Start(NoCleanup, false);
         Check(!UpdatesOn && Writer<FpcPositionMessage>.write == own && LoggedCount("fast_player_updates is off until the next restart: another plugin (some.plugin) changes FpcServerPositionDistributor.GetVisibleRole") == 1,
-            "a plugin that changes the game's visible-role rule before SLPerf starts: SLPerf leaves the player updates to the game, whose code the plugin changed");
+            "a plugin that changes the game's visible-role rule before FeatherLab starts: FeatherLab leaves the player updates to the game, whose code the plugin changed");
         Check(ObjectsOn, "the object updates are another matter: on");
         UnpatchAs("some.plugin", visible, Other);
         Start(NoCleanup, false);
         Check(UpdatesOn && ObjectsOn, "without it: both on");
         Run(5);
-        Check(UpdatesOn && ObjectsOn, "SLPerf's own patches do not count as another plugin's");
+        Check(UpdatesOn && ObjectsOn, "FeatherLab's own patches do not count as another plugin's");
         PatchAs("late.plugin", visible, Other);
         Run(40);
         Check(!UpdatesOn && Writer<FpcPositionMessage>.write == own && LoggedCount("another plugin (late.plugin) changes FpcServerPositionDistributor.GetVisibleRole") == 1, "a plugin that patches it later: noticed within half a minute");
@@ -1909,7 +1909,7 @@ public static partial class Harness
         EffectPlayer(fog, chill, new Vitality(), new SpawnProtected(), new RainbowTaste()).roleManager.FakeRole = new FakeFpcRole();
         EffectFrames(20);
 #if SL15
-        Check(chill.enabled && !fog.enabled && NoWarnings() && LoggedCount("[INFO] [SLPerf] rest_idle_effects leaves Hypothermia on: another plugin (exiled.events.4) changes Hypothermia.Update.") == 1, "a patch of hypothermia that is not known (EXILED has none for 15.0): that effect runs in every frame, the others rest");
+        Check(chill.enabled && !fog.enabled && NoWarnings() && LoggedCount("[INFO] [FeatherLab] rest_idle_effects leaves Hypothermia on: another plugin (exiled.events.4) changes Hypothermia.Update.") == 1, "a patch of hypothermia that is not known (EXILED has none for 15.0): that effect runs in every frame, the others rest");
         UnpatchAs("exiled.events.4", cold, Other);
         Start(NoCleanup, false);
         fog = new FogControl();
@@ -1922,7 +1922,7 @@ public static partial class Harness
 #endif
         PatchAs("cold.plugin", exposure, Other);
         EffectFrames(12);
-        Check(chill.enabled && !fog.enabled && NoWarnings() && LoggedCount("[INFO] [SLPerf] rest_idle_effects leaves Hypothermia on: another plugin (cold.plugin) changes Hypothermia.UpdateExposure.") == 1, "another plugin's patch: that effect runs in every frame again, the others rest");
+        Check(chill.enabled && !fog.enabled && NoWarnings() && LoggedCount("[INFO] [FeatherLab] rest_idle_effects leaves Hypothermia on: another plugin (cold.plugin) changes Hypothermia.UpdateExposure.") == 1, "another plugin's patch: that effect runs in every frame again, the others rest");
         UnpatchAs("cold.plugin", exposure, Other);
 #if !SL15
         UnpatchAs("exiled.events.4", cold, Other);
@@ -1937,7 +1937,7 @@ public static partial class Harness
         int resting = DoorsAtRest;
         PatchAs("door.plugin", changed, Other);
         Run(12);
-        Check(resting > 0 && twins.All(t => t.Watched.Animator.enabled) && LoggedCount("rest_idle_doors is off until the next restart: another plugin (door.plugin) changes BasicDoor.TargetStateChanged. Every door is animated in every frame again, as without SLPerf.") == 1,
+        Check(resting > 0 && twins.All(t => t.Watched.Animator.enabled) && LoggedCount("rest_idle_doors is off until the next restart: another plugin (door.plugin) changes BasicDoor.TargetStateChanged. Every door is animated in every frame again, as without FeatherLab.") == 1,
               "a plugin patches how doors open: every door is animated again");
         UnpatchAs("door.plugin", changed, Other);
 
@@ -1957,8 +1957,8 @@ public static partial class Harness
         Check(PlayersAtRest == 3, "without it: as before");
         PatchAs("model.plugin", culling, Other);
         Run(12);
-        Check(PlayersAtRest == 0 && LoggedCount("rest_unseen_players and player_animation_every_frames are off until the next restart: another plugin (model.plugin) changes CullingSubcontroller.LateUpdate. The players are animated as without SLPerf.") == 1 && Animated(one, two, three),
-              "a plugin patches the models' animation: SLPerf leaves it alone");
+        Check(PlayersAtRest == 0 && LoggedCount("rest_unseen_players and player_animation_every_frames are off until the next restart: another plugin (model.plugin) changes CullingSubcontroller.LateUpdate. The players are animated as without FeatherLab.") == 1 && Animated(one, two, three),
+              "a plugin patches the models' animation: FeatherLab leaves it alone");
         UnpatchAs("model.plugin", culling, Other);
 
         MethodInfo bones = typeof(PlayerRoles.FirstPersonControl.Thirdperson.Subcontrollers.SecondaryRigsSubcontroller).GetMethod("MatchAll");

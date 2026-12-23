@@ -1,5 +1,5 @@
 <Project>
-  <!-- A reference-only stand-in for Harmony (HarmonyLib.CodeInstruction, the one type SLPerf's transpilers
+  <!-- A reference-only stand-in for Harmony (HarmonyLib.CodeInstruction, the one type FeatherLab's transpilers
        name). Its version is 0.0.0.0, so the plugin binds to whichever 0Harmony the server has. Never shipped. -->
   <PropertyGroup>
     <TargetFramework>net48</TargetFramework>
@@ -15,7 +15,7 @@
     <!-- No PDB: a stub's PDB path would change its identity (MVID), which the plugin's embedded PDB records, and the
          plugin would then differ by build folder. -->
     <DebugType>none</DebugType>
-    <PathMap>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../'))=/slperf/</PathMap>
+    <PathMap>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../'))=/featherlab/</PathMap>
     <FrameworkPathOverride Condition="'$(OS)' != 'Windows_NT' and Exists('/usr/lib/mono/4.8-api')">/usr/lib/mono/4.8-api</FrameworkPathOverride>
     <EnableFrameworkPathOverride Condition="'$(FrameworkPathOverride)' != ''">true</EnableFrameworkPathOverride>
     <AutomaticallyUseReferenceAssemblyPackages Condition="'$(FrameworkPathOverride)' != ''">false</AutomaticallyUseReferenceAssemblyPackages>
