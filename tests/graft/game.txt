@@ -1,0 +1,147 @@
+# The methods SLPerf takes the place of or relies on, and what they call (see Graft.cs). GAME is Assembly-CSharp for 14.2 and
+# Northwood.SCPSL for 15.0; lines with 15 at the end are only for 15.0.
+GAME PlayerRoles.FirstPersonControl.NetworkMessages.FpcServerPositionDistributor WriteAll
+GAME PlayerRoles.FirstPersonControl.NetworkMessages.FpcServerPositionDistributor GetVisibleRole
+GAME PlayerRoles.FirstPersonControl.NetworkMessages.FpcServerPositionDistributor GetNewSyncData
+GAME PlayerRoles.FirstPersonControl.NetworkMessages.FpcServerPositionDistributor GetPrevSyncData
+GAME PlayerRoles.FirstPersonControl.NetworkMessages.FpcServerPositionDistributor IsCommunicatingGlobally
+GAME PlayerRoles.FirstPersonControl.NetworkMessages.FpcServerPositionDistributor SendRole
+GAME PlayerRoles.FirstPersonControl.NetworkMessages.FpcServerPositionDistributor IsDistributionActive
+GAME PlayerRoles.FirstPersonControl.NetworkMessages.FpcServerPositionDistributor ResetPlayer
+GAME PlayerRoles.FirstPersonControl.NetworkMessages.FpcServerPositionDistributor InvokeRoleSyncEvent
+GAME PlayerRoles.FirstPersonControl.NetworkMessages.FpcPositionMessage .ctor
+GAME PlayerRoles.FirstPersonControl.NetworkMessages.FpcPositionMessage Write
+GAME PlayerRoles.FirstPersonControl.NetworkMessages.FpcMessagesReadersWriters WriteFpcPositionMessage
+GAME PlayerRoles.FirstPersonControl.NetworkMessages.FpcSyncData .ctor
+GAME PlayerRoles.FirstPersonControl.NetworkMessages.FpcSyncData Write
+GAME RelativePositioning.RelativePosition Equals
+GAME RelativePositioning.RelativePosition op_Inequality
+GAME RelativePositioning.RelativePosition Write
+GAME RelativePositioning.RelativePositionSerialization WriteRelativePosition
+GAME Misc ByteToBools
+GAME Misc BoolsToByte
+GAME RecyclablePlayerId .ctor
+GAME RecyclablePlayerIdReaderWriter WriteRecyclablePlayerId
+GAME PlayerRoles.Visibility.VisibilityController get_IgnoredFlags
+GAME PlayerRoles.Visibility.VisibilityController GetActiveFlags
+GAME PlayerRoles.Visibility.VisibilityController ValidateVisibility
+GAME PlayerRoles.FirstPersonControl.FpcVisibilityController get_NormalMaxRangeSqr
+GAME PlayerRoles.FirstPersonControl.FpcVisibilityController get_SurfaceMaxRangeSqr
+GAME PlayerRoles.FirstPersonControl.FpcVisibilityController get_IgnoredFlags
+GAME PlayerRoles.FirstPersonControl.FpcVisibilityController GetActiveFlags
+GAME PlayerRoles.FirstPersonControl.FpcVisibilityController IsInRange 15
+GAME PlayerRoles.FirstPersonControl.FirstPersonMovementModule get_Position
+GAME PlayerRoles.PlayerRolesUtils GetRoleId
+GAME PlayerRoles.PlayerRolesUtils GetTeam
+GAME PermissionsHandler IsPermitted
+GAME Effects.Outlines.OutlineEffectExtensions CanSeeAnyOutline 15
+GAME PlayerRoles.Voice.LandlinePhones.LandlineCallManager GetConnectionBetweenPlayers 15
+GAME VoiceChat.Playbacks.PersonalRadioPlayback CanReceive 15
+GAME VoiceChat.Playbacks.PersonalRadioPlayback TryGetPlayback 15
+GAME VoiceChat.Playbacks.PersonalRadioPlayback get_RangeId 15
+GAME VoiceChat.Playbacks.PersonalRadioPlayback get_RadioTemplate 15
+GAME VoiceChat.Playbacks.PersonalRadioPlayback get_RadioUsable 15
+GAME InventorySystem.Items.Radio.RadioRangeMode CheckRange 15
+GAME PlayerRoles.FirstPersonControl.FpcExtensionMethods GetPosition 15
+GAME CustomPlayerEffects.StatusEffectBase get_IsEnabled
+GAME CustomPlayerEffects.StatusEffectBase get_Intensity
+GAME CustomPlayerEffects.StatusEffectBase set_Intensity
+GAME CustomPlayerEffects.StatusEffectBase ForceIntensity
+GAME CustomPlayerEffects.StatusEffectBase Update
+GAME CustomPlayerEffects.StatusEffectBase RefreshTime
+GAME CustomPlayerEffects.StatusEffectBase set_TimeLeft
+GAME CustomPlayerEffects.AmnesiaItems Update
+GAME CustomPlayerEffects.Fade LateUpdate
+GAME CustomPlayerEffects.Flashed Update
+GAME CustomPlayerEffects.Flashed IntensityChanged
+GAME CustomPlayerEffects.Scp1344Detected Update
+GAME CustomPlayerEffects.Scp1853 Update
+GAME CustomPlayerEffects.Vitality CheckPlayer
+GAME CustomPlayerEffects.SpawnProtected CheckPlayer
+GAME CustomPlayerEffects.RainbowTaste CurrentMultiplier
+GAME InventorySystem.Items.Usables.Scp244.Scp244DeployablePickup FogPercentForPoint
+GAME InventorySystem.Items.Usables.Scp244.Scp244DeployablePickup get_ModelDestroyed
+GAME InventorySystem.Items.Usables.Scp244.Scp244DeployablePickup get_CurrentDiameter
+GAME InventorySystem.Items.Usables.Scp244.Hypothermia.Hypothermia Update
+GAME InventorySystem.Items.Usables.Scp244.Hypothermia.Hypothermia CheckForceState
+GAME InventorySystem.Items.Usables.Scp244.Hypothermia.Hypothermia UpdateExposure
+GAME InventorySystem.Items.Usables.Scp244.Hypothermia.Hypothermia CanBeAffected 15
+GAME InventorySystem.Items.Usables.Scp244.Hypothermia.Hypothermia UpdateSubEffect
+GAME InventorySystem.Items.Usables.Scp244.Hypothermia.TemperatureSubEffect get_IsActive
+GAME InventorySystem.Items.Usables.Scp244.Hypothermia.TemperatureSubEffect UpdateEffect
+GAME InventorySystem.Items.Usables.Scp244.Hypothermia.TemperatureSubEffect DisableEffect
+GAME InventorySystem.Items.Usables.Scp244.Hypothermia.AttackCooldownSubEffect get_IsActive
+GAME InventorySystem.Items.Usables.Scp244.Hypothermia.AttackCooldownSubEffect UpdateEffect
+GAME InventorySystem.Items.Usables.Scp244.Hypothermia.DamageSubEffect get_IsActive
+GAME InventorySystem.Items.Usables.Scp244.Hypothermia.DamageSubEffect UpdateEffect
+GAME InventorySystem.Items.Usables.Scp244.Hypothermia.DamageSubEffect DealDamage
+GAME InventorySystem.Items.Usables.Scp244.Hypothermia.HumeShieldSubEffect get_IsActive
+GAME InventorySystem.Items.Usables.Scp244.Hypothermia.HumeShieldSubEffect UpdateEffect
+GAME InventorySystem.Items.Usables.Scp244.Hypothermia.HumeShieldSubEffect UpdateHumeShield
+GAME InventorySystem.Items.Usables.Scp244.Hypothermia.HumeShieldSubEffect TryGetController
+GAME InventorySystem.Items.Usables.Scp244.Hypothermia.InstantStatusSubEffect get_CurIntensity
+GAME InventorySystem.Items.Usables.Scp244.Hypothermia.InstantStatusSubEffect get_VitalityMultiplier
+GAME InventorySystem.Items.Usables.Scp244.Hypothermia.InstantStatusSubEffect get_MovementSpeedMultiplier
+GAME InventorySystem.Items.Usables.Scp244.Hypothermia.InstantStatusSubEffect get_IsActive
+GAME InventorySystem.Items.Usables.Scp244.Hypothermia.InstantStatusSubEffect UpdateEffect
+GAME InventorySystem.Items.Usables.Scp244.Hypothermia.InstantStatusSubEffect DisableEffect
+GAME InventorySystem.Items.Usables.Scp244.Hypothermia.AudioSubEffect get_IsActive
+GAME InventorySystem.Items.Usables.Scp244.Hypothermia.AudioSubEffect UpdateEffect
+GAME InventorySystem.Items.Usables.Scp244.Hypothermia.AudioSubEffect UpdateExposure
+GAME InventorySystem.Items.Usables.Scp244.Hypothermia.AudioSubEffect UpdateShake
+GAME InventorySystem.Items.Usables.Scp244.Hypothermia.AudioSubEffect SetVolume
+GAME InventorySystem.Items.Usables.Scp244.Hypothermia.PostProcessSubEffect get_IsActive
+GAME InventorySystem.Items.Usables.Scp244.Hypothermia.PostProcessSubEffect UpdateEffect
+GAME Rotate Update 14
+GAME AutoRotate Update 15
+GAME AdminToys.AdminToyBase LateUpdate
+GAME AdminToys.AdminToyBase UpdatePositionServer
+GAME Interactables.Interobjects.BasicDoor get_AnimationInterruptThreshold
+GAME Interactables.Interobjects.BasicDoor get_DistanceFromStator 15
+GAME Interactables.Interobjects.BasicDoor GetExactState
+GAME Interactables.Interobjects.BasicDoor TryApplyNewStateAnimation
+GAME Interactables.Interobjects.BasicDoor Update
+GAME Interactables.Interobjects.BasicDoor Start
+GAME Interactables.Interobjects.BasicDoor TargetStateChanged
+GAME Interactables.Interobjects.PryableDoor get_AnimationInterruptThreshold
+GAME Interactables.Interobjects.PryableDoor Update
+GAME Interactables.Interobjects.PryableDoor UserCode_RpcPryGate
+GAME Interactables.Interobjects.DoorUtils.AnimatorDoorDriver SetPryingTrigger 15
+GAME Interactables.Interobjects.DoorUtils.AnimatorDoorDriver SetTargetState 15
+GAME Interactables.Interobjects.DoorUtils.AnimatorDoorDriver GetExactStateOverride 15
+GAME MapGeneration.Distributors.LockerChamber SetDoor
+GAME BlastDoor SetDoorState
+GAME HitboxIdentity IsEnemy
+GAME HitboxIdentity IsDamageable
+GAME PlayerStatsSystem.AttackerDamageHandler ProcessDamage
+GAME PlayerRoles.PlayerRolesUtils GetFaction
+GAME PlayerRoles.FirstPersonControl.Thirdperson.Subcontrollers.CullingSubcontroller Update 15
+GAME PlayerRoles.FirstPersonControl.Thirdperson.Subcontrollers.CullingSubcontroller LateUpdate
+GAME PlayerRoles.FirstPersonControl.Thirdperson.Subcontrollers.CullingSubcontroller OnReassigned
+GAME PlayerRoles.FirstPersonControl.Thirdperson.Subcontrollers.CullingSubcontroller ResetObject 15
+GAME PlayerRoles.FirstPersonControl.Thirdperson.Subcontrollers.CullingSubcontroller get_AnyPaused 15
+GAME PlayerRoles.FirstPersonControl.Thirdperson.Subcontrollers.CullingSubcontroller UpdateAnimator 14
+GAME PlayerRoles.FirstPersonControl.Thirdperson.Subcontrollers.CullingSubcontroller get_SkipAnimationUpdate 14
+GAME PlayerRoles.FirstPersonControl.Thirdperson.Subcontrollers.SecondaryRigsSubcontroller MatchAll
+GAME PlayerRoles.FirstPersonControl.Thirdperson.Subcontrollers.SecondaryRigsSubcontroller/SecondaryBone Match
+GAME PlayerRoles.FirstPersonControl.Thirdperson.Subcontrollers.GlowInTheDarkSubcontroller LateUpdate
+GAME PlayerRoles.FirstPersonControl.Thirdperson.Subcontrollers.Wearables.WearableArmor LateUpdate 15
+GAME PlayerRoles.FirstPersonControl.Thirdperson.Subcontrollers.Wearables.WearableArmor MatchAllBones 15
+GAME PlayerRoles.FirstPersonControl.Thirdperson.Subcontrollers.Wearables.WearableArmor MatchBones 15
+GAME PlayerRoles.FirstPersonControl.Thirdperson.Subcontrollers.Wearables.WearableArmor/ElementBonePair Track 15
+Mirror Mirror.NetworkServer BroadcastToConnection
+Mirror Mirror.NetworkServer SerializeForConnection
+Mirror Mirror.NetworkIdentity GetServerSerializationAtTick
+Mirror Mirror.NetworkIdentity SerializeServer
+Mirror Mirror.NetworkIdentity ServerDirtyMasks
+Mirror Mirror.NetworkBehaviour IsDirty
+Mirror Mirror.NetworkBehaviour ClearAllDirtyBits
+Mirror Mirror.NetworkBehaviour Serialize
+Mirror Mirror.Compression CompressVarUInt
+Mirror Mirror.NetworkServer RebuildObservers
+Mirror Mirror.NetworkServer RebuildObserversDefault
+Mirror Mirror.NetworkServer AddAllReadyServerConnectionsToObservers
+Mirror Mirror.NetworkServer SpawnObserversForConnection
+Mirror Mirror.NetworkIdentity AddObserver
+Mirror Mirror.NetworkIdentity ClearAllComponentsDirtyBits
+Mirror Mirror.InterestManagement Rebuild

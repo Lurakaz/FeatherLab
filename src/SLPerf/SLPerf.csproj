@@ -1,0 +1,72 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    SLPerf: LabAPI plugin for the SCP:SL dedicated server (Mono, .NET Framework 4.8 profile). One source, two builds:
+      SL=14  SCP:SL 14.2 (LabAPI 1.1, the game's code in Assembly-CSharp.dll)
+      SL=15  SCP:SL 15.0 (LabAPI 2.0, the game's code in Northwood.SCPSL.dll)
+    It compiles against a real server install: SL_REFERENCES is that server's "<server>/SCPSL_Data/Managed" folder
+    (build.sh and build.cmd set it). Nothing of the game is copied into the build.
+  -->
+  <PropertyGroup>
+    <SL Condition="'$(SL)' == ''">15</SL>
+    <TargetFramework>net48</TargetFramework>
+    <AssemblyName>SLPerf</AssemblyName>
+    <RootNamespace>SLPerf</RootNamespace>
+    <DefineConstants>$(DefineConstants);SL$(SL)</DefineConstants>
+    <LangVersion>9.0</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <PlatformTarget>AnyCPU</PlatformTarget>
+    <Optimize>true</Optimize>
+    <DebugType>embedded</DebugType>
+    <Deterministic>true</Deterministic>
+    <PathMap>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../../'))=/slperf/</PathMap>
+    <!-- The same source gives the same bytes, in a Git clone and out of one. -->
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <EnableSourceLink>false</EnableSourceLink>
+    <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <FrameworkPathOverride Condition="'$(OS)' != 'Windows_NT' and Exists('/usr/lib/mono/4.8-api')">/usr/lib/mono/4.8-api</FrameworkPathOverride>
+    <EnableFrameworkPathOverride Condition="'$(FrameworkPathOverride)' != ''">true</EnableFrameworkPathOverride>
+    <AutomaticallyUseReferenceAssemblyPackages Condition="'$(FrameworkPathOverride)' != ''">false</AutomaticallyUseReferenceAssemblyPackages>
+    <OutputPath>$(MSBuildThisFileDirectory)../../artifacts/plugin$(SL)/</OutputPath>
+    <IntermediateOutputPath>$(MSBuildThisFileDirectory)obj/$(SL)/</IntermediateOutputPath>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <Version>1.0.0</Version>
+    <Authors>Lunar</Authors>
+    <RepositoryUrl>https://github.com/Lurakaz/SLPerf</RepositoryUrl>
+    <Product>SLPerf</Product>
+    <Description>Performance plugin for SCP: Secret Laboratory servers (LabAPI).</Description>
+    <StubDir>$(MSBuildThisFileDirectory)../../artifacts/stubs/</StubDir>
+    <RefDir>$(SL_REFERENCES)/</RefDir>
+    <!-- The game's assemblies refer to their own Unity and netstandard versions. -->
+    <NoWarn>$(NoWarn);CS1701;CS1702;MSB3277</NoWarn>
+  </PropertyGroup>
+  <!-- The gas feature is written for 14.2's decontamination code, which 15.0 rewrote. -->
+  <ItemGroup Condition="'$(SL)' == '15'">
+    <Compile Remove="Gas.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(SL)' != '15'">
+    <Compile Remove="GasNone.cs" />
+  </ItemGroup>
+  <!-- Harmony is compiled against a stub (version 0.0.0.0), so the plugin binds to any 0Harmony version. -->
+  <ItemGroup>
+    <ProjectReference Include="../../stubs/0Harmony/0Harmony.csproj" ReferenceOutputAssembly="false" Private="false" />
+  </ItemGroup>
+  <ItemGroup>
+    <Reference Include="LabApi" HintPath="$(RefDir)LabApi.dll" Private="false" />
+    <Reference Include="Assembly-CSharp" HintPath="$(RefDir)Assembly-CSharp.dll" Private="false" Condition="'$(SL)' != '15'" />
+    <Reference Include="Northwood.SCPSL" HintPath="$(RefDir)Northwood.SCPSL.dll" Private="false" Condition="'$(SL)' == '15'" />
+    <Reference Include="UnityEngine.CoreModule" HintPath="$(RefDir)UnityEngine.CoreModule.dll" Private="false" />
+    <Reference Include="UnityEngine.PhysicsModule" HintPath="$(RefDir)UnityEngine.PhysicsModule.dll" Private="false" />
+    <Reference Include="UnityEngine.AnimationModule" HintPath="$(RefDir)UnityEngine.AnimationModule.dll" Private="false" Condition="'$(SL)' == '15'" />
+    <Reference Include="Mirror" HintPath="$(RefDir)Mirror.dll" Private="false" />
+    <Reference Include="Pooling" HintPath="$(RefDir)Pooling.dll" Private="false" />
+    <Reference Include="CommandSystem.Core" HintPath="$(RefDir)CommandSystem.Core.dll" Private="false" />
+    <Reference Include="netstandard" HintPath="$(RefDir)netstandard.dll" Private="false" />
+    <Reference Include="0Harmony" HintPath="$(StubDir)0Harmony.dll" Private="false" />
+  </ItemGroup>
+  <Target Name="CheckReferences" BeforeTargets="ResolveAssemblyReferences;CoreCompile">
+    <Error Condition="!Exists('$(RefDir)LabApi.dll')" Text="Set SL_REFERENCES to the SCPSL_Data/Managed folder of an SCP:SL $(SL) dedicated server (LabApi.dll was not found in '$(RefDir)')." />
+  </Target>
+</Project>
