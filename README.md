@@ -11,7 +11,7 @@
 
 > ✅ **Measured:** with 40 players on a busy server, **+56% FPS** for the player, **39% less work** for the server's main thread, and a steady **60 TPS**.
 
-> 🧪 **All numbers here are from test runs** with dummy players on a test server, not from a real server with real players.
+> 🧪 **All numbers here are from test runs as of 12/23/2026** with dummy players on a test server, not from a real server with real players.
 >
 > 🤖 **FeatherLab is vibecoded:** its code was written with AI (Claude).
 
