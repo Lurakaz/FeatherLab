@@ -11,6 +11,10 @@
 
 > ✅ **Measured:** with 40 players on a busy server, **+56% FPS** for the player, **39% less work** for the server's main thread, and a steady **60 TPS**.
 
+> 🧪 **All numbers here are from test runs** with dummy players on a test server, not from a real server with real players.
+>
+> 🤖 **FeatherLab is vibecoded:** its code was written with AI (Claude).
+
 The game's server repeats a lot of work that changes nothing. It animates 400 doors that stand still, works out every pair of
 players from scratch sixty times a second, and on 15.0 it even keeps the skins of dead bodies up to date for a screen it does not
 have. FeatherLab does this work in a faster way, or leaves it out where nobody can tell the difference. It also takes things off every
@@ -37,7 +41,7 @@ player's game that nobody can see. You install one file, only on the server, and
 - **Nothing lost.** FeatherLab compares its player updates with the game's own all the time. In the busy scene that made 36,304 comparisons and not one difference.
 
 <sub>How it was measured: a 15.0 beta server on an i7-14700K, FeatherLab's parts off and on in turns, 98 windows of half a minute (23
-December 2026). The players were dummies. The game ran on the same PC, and a lighter server leaves it more of the processor: on a
+December 2026). The players were dummies, so this is a test run and not a real server. The game ran on the same PC, and a lighter server leaves it more of the processor: on a
 server elsewhere, players gain less FPS than this. The server's own figures do not depend on that. Frozen bodies and the cleanup
 were off in both and are not part of these numbers, and neither is what was added after that test ([see below](#tested)).</sub>
 
@@ -142,11 +146,12 @@ three off, FeatherLab counts as transparent.
 
 ## Tested
 
-- The numbers above come from a real 15.0 server, without an error in its console.
+- All numbers above come from test runs: a 15.0 test server with dummy players, without an error in its console. FeatherLab has not
+  been measured on a real server with real players yet.
 - 1,980 automatic checks run the finished files next to the game's own code, and next to CedMod's and EXILED's.
 - Added after that test, and so far only in those checks: hypothermia and five more effects at rest, the guns' skins, the map's
   screens, fans and turning lights, and object updates without a full pass once a second.
-- Not on a live server yet either: the 14.2 file, and working together with CedMod and EXILED.
+- Not tried on any running server yet: the 14.2 file, and working together with CedMod and EXILED.
 
 Something is not right? Open an [issue](https://github.com/Lurakaz/FeatherLab/issues) with what `featherlab` says.
 
@@ -162,4 +167,6 @@ On Linux: `SL15_REFERENCES=<server>/SCPSL_Data/Managed ./build.sh` (and `SL14_RE
 
 ## Credits
 
-Lunar. Some of the ideas come from the plugin FrameForge, and the shot queue timeout from a server owner's patch.
+Lunar · sudarik007
+
+Vibecoded with Claude. Some of the ideas come from the plugin FrameForge, and the shot queue timeout from a server owner's patch.
