@@ -168,5 +168,3 @@ On Linux: `SL15_REFERENCES=<server>/SCPSL_Data/Managed ./build.sh` (and `SL14_RE
 ## Credits
 
 Lunar · sudarik007
-
-Vibecoded with Claude. Some of the ideas come from the plugin FrameForge, and the shot queue timeout from a server owner's patch.
