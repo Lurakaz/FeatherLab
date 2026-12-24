@@ -15,7 +15,7 @@
 
 > 🧪 **All numbers here are from test runs as of 12/23/2026**, not from a real server with real players: FPS and server with dummy players on a test server, hits in a simulation with the game's own shot code.
 >
-> 🤖 **FeatherLab is vibecoded:** its code was written with AI (Claude).
+>  **FeatherLab is vibecoded:** its code was written with AI (Claude).
 
 The game's server repeats a lot of work that changes nothing. It animates 400 doors that stand still, works out every pair of
 players from scratch sixty times a second, and on 15.0 it even keeps the skins of dead bodies up to date for a screen it does not
