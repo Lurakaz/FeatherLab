@@ -209,12 +209,12 @@ namespace FeatherLab
         }
 
         /// <summary>For the status command.</summary>
-        public string Describe(Settings s)
+        public Part Tell(Settings s)
         {
-            if (_broken) return "unavailable (see the warning in the console)";
-            if (_state == State.Off) return "off for " + Fmt.Duration(Clock.Now - _offAt) + " (nobody living is in Light Containment, which stays sealed)";
-            if (!(s.GasOffAfter > 0)) return "left on (decontamination_gas_off_after_seconds is 0)";
-            return Note ?? "decontamination has not finished";
+            if (_broken) return Part.Broken("see the warning in the console");
+            if (_state == State.Off) return Part.Works("off for " + Fmt.Duration(Clock.Now - _offAt) + "; Light Containment is empty and stays sealed");
+            if (!(s.GasOffAfter > 0)) return Part.Off("decontamination_gas_off_after_seconds is 0");
+            return Part.Waits(Note ?? "decontamination has not finished");
         }
 
         private void TurnOff(double now)

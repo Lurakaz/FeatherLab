@@ -22,8 +22,17 @@ namespace FeatherLab
     {
         public const int Parts = 5;
 
-        /// <summary>What the server does in each part, in the frame's order.</summary>
-        public static readonly string[] Names = { "receiving", "physics", "scripts", "animation and sending", "the end of the frame" };
+        /// <summary>What the server does in each part, in the frame's order. In a table there is only room for the short ones.</summary>
+        public static readonly string[] Names = { "receiving", "physics", "scripts", "animation and sending", "end of the frame" };
+        private static readonly string[] Short = { "receiving", "physics", "scripts", "animation", "end" };
+
+        /// <summary>"receiving 0.2, physics 0.9, scripts 5.7, animation 3.1, end 0.3 ms".</summary>
+        public static string Text(double[] ms)
+        {
+            var parts = new string[Parts];
+            for (int i = 0; i < parts.Length; i++) parts[i] = Short[i] + " " + Fmt.F(ms[i], "0.0");
+            return string.Join(", ", parts) + " ms";
+        }
 
         // The marks' names in the player loop (each system needs a type of its own).
         private struct EarlyMark { }
@@ -34,7 +43,7 @@ namespace FeatherLab
         private struct EndMark { }
 
         private static bool _installed;
-        private static int _part = -1;
+        private static volatile int _part = -1;
         private static long _at, _start;
         private static readonly long[] Sum = new long[Parts];
         // As Sum, but never set back: for the parts of a stretch of time that is not a second.
@@ -45,6 +54,9 @@ namespace FeatherLab
 
         /// <summary>Why the marks are not there although they should be, or null.</summary>
         public static string Why;
+
+        /// <summary>Called once per frame right before the scripts' Update (the first thing in PreUpdate). Must not throw.</summary>
+        public static Action BeforeScripts;
 
         /// <summary>
         /// Called once per frame after every script's Update and before Unity works the animations out (the first thing in
@@ -61,6 +73,12 @@ namespace FeatherLab
         public static bool Installed
         {
             get { return _installed; }
+        }
+
+        /// <summary>The part of the frame the server is in now, -1 between two frames. Any thread may ask.</summary>
+        public static int Now
+        {
+            get { return _part; }
         }
 
         /// <summary>The marks are there and leave Unity's wait for the next frame out: their figures can be used.</summary>
@@ -198,6 +216,8 @@ namespace FeatherLab
         private static void OnUpdate()
         {
             Next(2);
+            Action work = BeforeScripts;
+            if (work != null) work();
         }
 
         private static void OnLate()

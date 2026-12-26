@@ -96,6 +96,13 @@ GAME Rotate Update 14
 GAME AutoRotate Update 15
 GAME AdminToys.AdminToyBase LateUpdate
 GAME AdminToys.AdminToyBase UpdatePositionServer
+GAME Interactables.Interobjects.DoorUtils.DoorVariant Update
+GAME Interactables.Interobjects.DoorUtils.DoorVariant SetColliders
+GAME Interactables.Interobjects.BreakableDoor Update
+GAME PlayerRoles.PlayableScps.Scp079.Cameras.Scp079Camera Update
+GAME PlayerRoles.PlayableScps.Scp079.Cameras.CameraAxisBase Update
+GAME PlayerRoles.PlayableScps.Scp079.Cameras.CameraRotationAxis Update
+GAME PlayerRoles.PlayableScps.Scp079.Cameras.CameraZoomAxis Update
 GAME Interactables.Interobjects.BasicDoor get_AnimationInterruptThreshold
 GAME Interactables.Interobjects.BasicDoor get_DistanceFromStator 15
 GAME Interactables.Interobjects.BasicDoor GetExactState

@@ -46,7 +46,11 @@ namespace FeatherLab.Hits
                 if (Check(__instance, targetRay, toAppend, bodies, __state & 0xFFFF)) return;
                 List<DestructibleHitPair> hits = toAppend.Destructibles;
                 HitboxIdentity body = hits.Count > bodies ? hits[hits.Count - 1].Destructible as HitboxIdentity : null;
-                if (body == null) return;
+                if (body == null)
+                {
+                    Refused(targetRay, __instance.FullDamageDistance + __instance.DamageFalloffDistance);
+                    return;
+                }
                 HitStats.Now.Game++;
                 Shot.Count(Tracks.Get(body.TargetHub));
             }
@@ -54,6 +58,16 @@ namespace FeatherLab.Hits
             {
                 HitRegistration.Fail(e);
             }
+        }
+
+        /// <summary>The bullet met nobody, and the shooter's target was out of sight for too long (<see cref="Shot.Fair"/>): would it have hit him otherwise?</summary>
+        private static void Refused(Ray ray, float range)
+        {
+            Vector3 place;
+            Track t = Shot.Target;
+            if (!Shot.Refuses(out place) || !Tracks.Present(t) || !t.Stand(Shot.Seen - Shot.LookDelay)) return;
+            var one = new Found { Distance = float.MaxValue };
+            if (t.Hit(ray, place, range, 0, false, ref one) && !Blocked(ray, one.Distance)) Shot.Cover();
         }
 
         /// <summary>True when the bullet now hits somebody it had missed; false when what the game found stays.</summary>
@@ -147,7 +161,9 @@ namespace FeatherLab.Hits
                     float pad = pass == 0 || !target && !HitboxIdentity.IsEnemy(Shot.Shooter.Hub, t.Hub) ? 0 : margin;
                     Found one = found;
                     // Where he was on the shooter's screen, but only if that is not too long ago to be fair (the target was asked about before).
-                    if (t.Hit(ray, at, range, pad, false, ref one) && (target || Shot.Fair(t, at))) found = one;
+                    if (!t.Hit(ray, at, range, pad, false, ref one)) continue;
+                    if (target || Shot.Fair(t, at)) found = one;
+                    else if (pass == 0 && !Blocked(ray, one.Distance)) Shot.Cover();
                 }
                 if (found.Track == null) continue;
                 if (!ReferenceEquals(found.Track, Shot.Target)) cause = Cause.Others;

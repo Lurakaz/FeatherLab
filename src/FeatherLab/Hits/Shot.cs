@@ -59,7 +59,7 @@ namespace FeatherLab.Hits
         public static Cause? Saved;
         public static float ShooterOff, TargetOff, PictureOff;
         public static double Hidden;
-        private static bool _covered, _corner;
+        private static bool _covered, _corner, _refused;
 
         private static RelativePosition _place, _targetPlace;
         private static MovementTracer _shooterTracer, _targetTracer;
@@ -87,7 +87,7 @@ namespace FeatherLab.Hits
                 _targetPlace = __instance.PrimaryTargetRelativePosition;
                 _shooterTracer = Shooter.Module.Tracer;
                 _targetTracer = Target == null ? null : Target.Module.Tracer;
-                _seenKnown = Hit = Head = _covered = _corner = false;
+                _seenKnown = Hit = Head = _covered = _corner = _refused = false;
                 Saved = null;
                 ShooterOff = TargetOff = PictureOff = 0;
                 Hidden = 0;
@@ -173,6 +173,7 @@ namespace FeatherLab.Hits
             Vector3 place = _targetPlace.Position;
             if (!Fair(Target, place))
             {
+                _refused = true;
                 // He stays where he is, behind his cover, and the bullet meets that.
                 box = new Bounds(Target.Module.Position, Vector3.zero);
                 return;
@@ -233,9 +234,26 @@ namespace FeatherLab.Hits
                 Vector3 at;
                 if (who.PlaceAt(Now - cover * i / looks, out at) && Sees(eye, at)) return true;
             }
+            return false;
+        }
+
+        /// <summary>
+        /// The target was out of sight for too long, and where the shooter's game drew him: only a bullet that would have hit him there has
+        /// lost anything by that. (A game names the player nearest to the crosshair, whether he can be seen or not, so most shots at
+        /// somebody behind a wall are none of these.)
+        /// </summary>
+        public static bool Refuses(out Vector3 place)
+        {
+            place = _targetPlace.Position;
+            return _refused && !_covered && !Hit;
+        }
+
+        /// <summary>Counts a shot that the limit took a hit from.</summary>
+        public static void Cover()
+        {
+            if (_covered) return;
             _covered = true;
             HitStats.Now.Covered++;
-            return false;
         }
 
         // Head, chest, both sides, legs: seen from his middle, to the side and up (metres).

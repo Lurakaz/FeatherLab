@@ -13,10 +13,11 @@ Only three of them change gameplay: `body_cleanup`, `item_cleanup` and `hit_regi
 | `fast_object_updates` | `true` | Go only through the objects that changed. Same updates for every player. Needs Harmony 2. |
 | `rest_idle_effects` | `true` | Switch the components of status effects off, on the server, until the effect is given. |
 | `rest_idle_doors` | `true` | Do not animate doors and lockers that stand still, on the server, until they are opened, closed or pried. |
+| `rest_idle_scripts` | `true` | Do not run the scripts of doors that stand still and of SCP-079's cameras in every frame, until somebody needs them. |
 | `rest_unseen_players` | `true` | Pause the server's own animation of a human while nobody who could hurt them is near. Dedicated servers only. |
 | `player_animation_every_frames` | `3` | 15.0: animate the other players on the server in every third frame, once FeatherLab has measured that it saves something (1 = every frame, as the game; 2 to 4). Dedicated servers only. |
 | `skip_server_visuals` | `true` | Switch off what the server does only for looks: skins of bodies and guns, copied bones without hit boxes, NTF glowing in the dark, and the map's screens, fans and turning lights. |
-| `job_worker_threads` | `-1` | How many of Unity's worker threads the server uses. `-1`: FeatherLab measures whether 4 are enough for this server, and lets the others rest if so. `0`: Unity's own number. `1` or more: this many. Dedicated servers only. |
+| `job_worker_threads` | `-1` | How many of Unity's worker threads the server uses. `-1`: FeatherLab measures whether 4 are enough for this server, and lets the others rest if that is certain. `0`: Unity's own number. `1` or more: this many. Dedicated servers only. |
 
 ## Players' games
 
@@ -39,7 +40,7 @@ Only three of them change gameplay: `body_cleanup`, `item_cleanup` and `hit_regi
 | `clean_sealed_zones` | `true` | Remove items and bodies in zones no living player can enter any more. |
 | `clean_fallen_items` | `true` | Remove items that fell out of the map and are still falling. |
 | `scan_interval_seconds` | `5` | Seconds between cleanup passes (1 to 60). |
-| `log_cleanup` | `true` | A console line when objects are removed or merged, at most one a minute. |
+| `log_cleanup` | `true` | A console line when objects are removed or merged, at most one every five minutes. `featherlab sweep` gets an answer in any case. |
 | `dry_run` | `false` | Remove and merge nothing. Only report what would have been removed. |
 
 **`body_cleanup:`** (changes gameplay)
@@ -84,6 +85,7 @@ Only three of them change gameplay: `body_cleanup`, `item_cleanup` and `hit_regi
 | Setting | Default | Meaning |
 |---|---|---|
 | `data_log` | `true` | Write a small file about how the server runs, to be sent in together with the server's own log when something is to be looked at. No names, SteamIDs or IP addresses. What is in it: [DETAILS.md](DETAILS.md#data-log). |
+| `freeze_log` | `true` | If the server ever stands still, write into the console and the data log why, as far as that can be known, before LocalAdmin restarts it. No names, SteamIDs or IP addresses. What the lines mean: [DETAILS.md](DETAILS.md#freeze-log). |
 
 **`monitor:`**
 
@@ -95,7 +97,7 @@ Only three of them change gameplay: `body_cleanup`, `item_cleanup` and `hit_regi
 
 ## Good to know
 
-- **Trying a setting out**: `featherlab set <setting> <value>` changes it at once and until the next restart, without changing the file.
+- **Trying a setting out**: `featherlab set` lists all of them, and `featherlab set <setting> <value>` changes one at once and until the next restart, without changing the file.
   For a setting inside a section: `featherlab set hit_registration.enabled false`. Needs the ServerConfigs permission.
 - **Without a restart**: `labapi reload configs` applies a changed file, with the exceptions [below](#transparency).
 - **Mistakes**: values out of range are corrected with a console warning, and unknown item, role or category names are listed and
@@ -110,8 +112,8 @@ once, at startup, after enabling them. So FeatherLab decides once, when it is en
 
 - It reports itself as **not** transparent if, at that moment, body or item cleanup is on (and `dry_run` is off), or hit
   registration is on and can work on this server (the game's code as expected, no other plugin in its way; Harmony may still come
-  with another plugin). With the defaults, that is the case. Those options then work, including after reloads. The startup line
-  says why.
+  with another plugin). With the defaults, that is the case. Those options then work, including after reloads.
+  `featherlab details` says why.
 - Otherwise it reports itself as transparent. Turning one of those options on later by reloading only logs a warning,
   and it stays off until the next restart. A server flagged transparent never runs anything that changes gameplay.
 - A dry run changes nothing, so `dry_run: true` with the cleanup on still counts as transparent. Use it to preview.

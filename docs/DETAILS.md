@@ -22,8 +22,8 @@ the same order.
 - It changes nothing about who is seen: the rules are the game's own, plugins' events (`ValidatedVisibility`, role
   spoofing) are raised as before and their answers used.
 - In every tick it picks one pair at random and compares what it wrote with what the game's own methods say. Three
-  differences, or three errors, and the game takes over until the next restart. `featherlab` shows how many pairs were
-  compared.
+  differences, or three errors, and the game takes over until the next restart. `featherlab details` shows how many pairs
+  were compared.
 - It sits in Mirror's place for the message's writer, so it needs no Harmony.
 
 **Far players on 15.0** (`hide_far_players`). To hear someone on the radio, a player's game must know the speaker. 15.0
@@ -131,6 +131,19 @@ again, for as long as it runs, with or without players.
 - Elevators' inner doors, tesla gates and everything else on the map are left alone, and so are 15.0's roller doors, which
   need no animation while they stand still.
 
+**The scripts of doors and cameras** (`rest_idle_scripts`). Every door also has a script that asks itself in every frame whether
+somebody opened, locked or broke it, and each of SCP-079's 200 or so cameras asks its three motors whether they still have to turn.
+Where nothing is going on, all of these answers are no.
+
+- FeatherLab switches the script of a door off while its animation rests and every one of those answers is no, and that of a camera
+  while nobody looks through it and its motors stand still. It asks the same questions itself, for all of them in one go, which takes
+  about a twentieth of the time.
+- It asks right before the scripts run. So a door that somebody has just opened or locked has its script back in the same frame as
+  ever. It asks once more before the animations, for what other scripts did in between.
+- Only those whose whole script FeatherLab knows: ordinary doors, gates, doors that can break and elevators' doors. A checkpoint's
+  doors, SCP-173's gate, and doors and cameras that a plugin put on the map keep theirs. A camera that a plugin turns is noticed within
+  about an eighth of a second.
+
 **The players' animation**. The hit boxes hang on the bones of the players' models, so the server animates every player: 18
 layers and 275 to 700 bones. In a test on 15.0 that was about 0.14 ms of processor time per player and frame on a fast PC, most
 of it on other threads the main thread then waits for. Players' games animate the players they see by themselves; nothing of
@@ -164,11 +177,11 @@ server), and does not trust any of the three:
    Resting is the first of the three ways, only for longer: if that one fails, nobody rests either.
 2. **What does it save here?** Once 6 humans are awake, FeatherLab animates everybody in every frame and at the lower rate in
    turns, in each of the ways that work, a few frames each, and compares how long the main thread is busy with the whole
-   frame. That takes 20 to 80 seconds. The best way is used. If even that one costs the main thread more than a hundredth of
-   a frame, none is, and the console says so: `Players stay animated in every frame: leaving frames out saves nothing on
-   this server`. It is measured again after half an hour, and with twice as many players.
+   frame. That takes 20 seconds to 2 minutes. The best way is used. If even that one costs the main thread more than a hundredth of
+   a frame, none is, and the console says so: `Players' animation: in every frame, because leaving frames out saves nothing on
+   this server.` It is measured again after half an hour, and with twice as many players.
 
-Until both are known, everybody but the resting is animated in every frame, as in the game. `featherlab` shows what was measured.
+Until both are known, everybody but the resting is animated in every frame, as in the game. `featherlab details` shows what came of it.
 
 **Looks** (`skip_server_visuals`). What the server does only for eyes that are not there:
 
@@ -197,9 +210,10 @@ however small, and look for more for a while before they sleep again. On a proce
 for little work, and servers that share a machine get in each other's way with it.
 
 - Once 6 players are there, FeatherLab measures what the server does with all of them and with only 4, in turns, a few frames each,
-  for about 10 to 40 seconds.
-- The 4 are used if the main thread is not busy for longer (up to a hundredth is let through), and either it is faster or the
-  whole server needs at least 3% less processor time. Otherwise all of them stay. The console and `featherlab` say what was measured.
+  for up to a minute and a half.
+- The 4 are used if the main thread is certainly faster with them, or if it is certainly not slower (up to a hundredth is let through)
+  and the whole server needs at least 3% less processor time. In doubt all of them stay: the main thread is what keeps the 60 TPS. The
+  console and `featherlab details` say what was measured.
 - It is measured again when the server is half as busy again as it was then, so the answer is always that of its busiest time.
 - The switch is Unity's own, meant for servers that share a machine (`JobsUtility.JobWorkerCount`). The game never touches it. It
   goes back when the setting is off or FeatherLab is disabled, and if another plugin sets it, FeatherLab leaves it alone.
@@ -342,8 +356,9 @@ numbers under a limit, and merges ammo boxes that lie together. How it works:
 7. Everything is **checked again right before** it is removed or merged. At most 5 objects are removed or merged per
    frame, and once 150 sight rays have been cast in a frame, the rest waits for the next frame.
 
-The console says what was removed and merged (at most one line a minute), and `featherlab` and the round report count it.
-Use `dry_run: true` to see what it would remove before it removes anything.
+The console says what was removed and merged (at most one line every five minutes), and `featherlab` and the round report count it.
+`featherlab sweep` cleans up at once, and the console says what came of it. Use `dry_run: true` to see what it would remove before
+it removes anything.
 
 ## Items beyond the fog
 
@@ -475,10 +490,23 @@ loaded. Without it FeatherLab writes one line of advice at startup, and the game
 
 ## Monitor, and FeatherLab's own work
 
-**Monitor**. FeatherLab measures the time between server frames. It warns in the console when a frame takes 250 ms or more,
-and says when a garbage collection ran during it. It writes a report at the end of each round. The slowest frame is
-shown with what it was spent on. It only measures during a round with players connected. An empty server idles at a low
+**Monitor**. FeatherLab measures the time between server frames. It warns in the console when a frame takes 250 ms or more, and
+writes a report at the end of each round. It only measures during a round with players connected. An empty server idles at a low
 tick rate, so frame times then mean nothing. The first seconds of a round, and of leaving idle mode, are also left out.
+
+**Why a frame was slow**. A frame of more than 50 ms is something players begin to notice. `featherlab slow` lists the last 12 of the
+round, each with what at least half of the lost time went to:
+
+- **Much to do**: with the part of the frame it was in. Long scripts are usually a plugin's.
+- **A garbage collection**: Mono clears its memory and everything else stops. Many of them mean that a plugin allocates a lot.
+- **No free processor**: the server was ready to go on, and other programs or other servers on the machine had the processor. No plugin
+  can change that, whoever runs the machine can. Linux counts this for every program (`/proc/thread-self/schedstat`); on
+  Windows FeatherLab cannot know, and such frames show up as "waiting".
+- **Other threads or the disk**: it neither worked nor was ready to.
+
+**The machine**. On Linux FeatherLab looks at the machine once a minute while a round is on, and `featherlab` has a line about it when
+something holds the server back: a processor limit of its container that it runs into, a host that gives the processor to its other
+customers, or a processor that runs far below its clock because of its power settings (`governor`). When all is well it says nothing.
 
 It also measures how long the server works on each frame, and on what. Unity runs a frame as a list of phases, and FeatherLab puts
 a mark between them (and takes them out again when it is disabled). The two phases with Unity's wait for the next frame are left
@@ -490,8 +518,8 @@ merges at most 5 objects. In frames where the server is already behind (the last
 frame time), it postpones that work, for at most 30 frames in a row. For the static toys it looks at no more than 1,000
 toys (and about half a millisecond) per frame. To hide items it looks at no more than 200 items (and about half a
 millisecond) and asks Mirror for at most 60 rebuilds per frame; a player who just moved 5 m is checked at once. For the doors
-it looks at the parts of no more than 10 per frame, until they rest. Hit registration takes about 0.03 ms per frame with 40 players. FeatherLab's own time
-per frame is shown in the status and in the round report.
+it looks at the parts of no more than 10 per frame, until they rest. `featherlab details` and the round report show what FeatherLab
+itself takes per frame, and which of its parts take the most.
 
 If something replaces Unity's frame while the server runs, and FeatherLab's marks with it, they are put back within two seconds.
 
@@ -510,14 +538,56 @@ much on average.
 | Line | What it says |
 |---|---|
 | `start`, `machine`, `plugins`, `settings` | Versions, processor and memory, the plugins that are loaded, and FeatherLab's settings (again after a change). |
-| `minute` | Once a minute while players are on: `players`, `tps` and `low` (the slowest second), `busy` (ms of work per frame) and its `parts` (receiving / physics / scripts / animation and sending / the end of the frame), `slowest` frame, frames `over50` ms, garbage collections (`gc`), `heap` (MB), network `receive` and `send`, `objects`, `items` (and `moving` ones), `bodies`, `toys`, FeatherLab's `own` ms per frame, the server's processor `cores` and `memory` (MB), `ping` (lowest / middle / nine of ten below / highest), `shots` and `hits`. |
-| `slow` | A frame of 100 ms or more: how long and where the time went, and what happened in it (players who `joined` or `left`, new `roles`, spawn `waves`, `explosions`). At most one every two seconds; `before` counts the others. |
+| `minute` | Once a minute while players are on: `players`, `tps` and `low` (the slowest second), `busy` (ms of work per frame) and its `parts` (receiving / physics / scripts / animation and sending / the end of the frame), `slowest` frame, frames `over50` ms and `why` (much to do / garbage collection / no free processor / threads or disk), how long the server `waited` for a processor in all, garbage collections (`gc`) and what one costs (`gcms`), `heap` (MB), network `receive` and `send`, `objects`, `items` (and `moving` ones), `bodies`, `toys`, FeatherLab's `own` ms per frame, the server's processor `cores` and `memory` (MB), `ping` (lowest / middle / nine of ten below / highest), `shots` and `hits`. On Linux also the machine: the processor's clock now (`ghz`) and at `most`, its `governor`, the `load`, the container's `limit` (processors) and how long it `held` the server (ms per minute), and how much of the processor time the host gave to others (`stolen`, percent). |
+| `slow` | A frame of 100 ms or more: how long and where the time went, how long the main thread `ran` and `waited` for a processor in it, `why` it took so long, and what happened in it (players who `joined` or `left`, new `roles`, spawn `waves`, `explosions`). At most one every two seconds; `before` counts the others. |
 | `error`, `errors` | An error that is new (once a minute), and all of a round at its end: how often, its kind, its method. |
 | `round started`, `round over` | The figures of the whole round. |
-| `shots` | At the end of a round, for the players with about the same `ping`: `shots`, `bullets`, `hits`; bullets the `game` counted by itself, and those it had missed because of the `body`, the `limbs`, `others` in the way or an `invisible` object; `heads` that were body hits; `late` shots; shots that did not count because of cover (`covered`) or that kept the game's place because of a corner (`corners`); how often `shooter` and `target` were put elsewhere, and how far; `hidden`: hits on somebody out of sight, for how long on average and at most; `picture`: how well the moment of the shooter's picture was found (how often / later than the ping says / spread / centimeters off). |
+| `own` | At the end of a round: what each part of FeatherLab took per frame, and the longest at once (microseconds). |
+| `animation` | At the end of a round: what each way of leaving animation out saved, and how sure that is. |
+| `shots` | At the end of a round, for the players with about the same `ping`: `shots`, `bullets`, `hits`; bullets the `game` counted by itself, and those it had missed because of the `body`, the `limbs`, `others` in the way or an `invisible` object; `heads` that were body hits; `late` shots; shots that would have hit somebody who was behind cover for too long (`covered`), and those that kept the game's place because of a corner (`corners`); how often `shooter` and `target` were put elsewhere, and how far; `hidden`: hits on somebody out of sight, for how long on average and at most; `picture`: how well the moment of the shooter's picture was found (how often / later than the ping says / spread / centimeters off). |
 | `shot` | Single shots, at most ten a minute: mostly those FeatherLab made a difference to. `ping`, `age` (how long it waited), `seen` (how old the picture was), `distance` (meters), `hit`, and what was corrected. |
 | `mark` | What an admin wrote with `featherlab mark <text>`. |
-| `\| ...` | What `featherlab` says, at the end of a round, once in six hours. |
+| `freeze` | What the freeze log says (below). These lines are written at once, with everything before them. |
+| `\| ...` | What `featherlab` and `featherlab details` say, at the end of a round, once in six hours. |
+
+## Freeze log
+
+The game runs on one thread. When that one hangs, in an endless loop or because it waits for something that never comes, no frame ends any more:
+nothing moves, commands do nothing, players lose their connection. LocalAdmin restarts such a server after about 40 seconds. What it was doing is
+gone then, and the server's own log just ends.
+
+`freeze_log` (on by default) starts a small thread of its own that looks twice a second whether frames still go by. While there is a map it
+speaks up after 10 seconds without one, while the server starts or makes a new map only after 30, because that may take long. Its lines go to the server
+console (LocalAdmin has them in its log) and into the data log:
+
+```
+The server stands still: no frame has finished for 11 s. It hangs in the part "scripts" of the frame, and its main thread is working (99% of a processor core).
+  Before that: 60.0 TPS, busy 11.4 ms per frame (receiving 0.3, physics 1.9, scripts 5.0, animation 4.1, end 0.1 ms), 19 players, 1874 network objects.
+  What happened last: a role changed to Scp0492 (right before it), a player died (0.4 s before), a connection came (3.1 s before), the command forceclass (41 s before).
+  What FeatherLab does inside Unity: 4 of 14 humans at rest, the others animated in every third frame (graph stopped); 7 of Unity's 7 worker threads.
+  Memory 3912 MB, managed heap 640 MB, 0 garbage collections since then.
+The server has been standing still for 20 s. The code it hangs in, the innermost first:
+    at SomePlugin.Zombies.FindSpot [0x4a]
+    at SomePlugin.Zombies.OnRole [0x1c]
+    at ...
+  Code of SomePlugin is in it.
+```
+
+- **working** at nearly 100% of a processor core: an endless loop, or work that takes far too long. **Waiting**: for another thread, the network or a
+  lock that nobody opens. `(waiting for a lock)` in the code says so too, and the data log then has the other threads and where they are.
+- **The part of the frame**: "receiving" is what players sent, "scripts" the game's and the plugins' own code.
+- **The code** is read after 20 seconds and once more after 30. If it is somewhere else by then, the last line names the method it was in both times: an
+  endless loop is in that one or in one that calls it. The number behind a method is the place in it.
+- **Whose code it is**: `Code of ... is in it` names the plugins (or their libraries) whose methods are among them. "No plugin's own code, but code of the
+  game that a plugin has changed with Harmony" means that, and otherwise it is the game's.
+- **"It hangs inside Unity itself"**: neither the game's nor a plugin's code is running. Of all that FeatherLab does, two things reach deepest into Unity, the
+  lower animation rate and the worker threads: `player_animation_every_frames: 1` and `job_worker_threads: 0` turn them off. That it has nothing to do with
+  FeatherLab is only certain once a server without `FeatherLab.dll` freezes too.
+- If the server goes on, a last line says how long it stood still.
+
+Reading the code another thread is in stops that thread for a moment, with a function of Mono's own. FeatherLab never does that to a running server, only
+to one that has been standing still for 20 seconds. Like the data log it has no names, SteamIDs or IP addresses in it, of commands only their name, not
+what was typed after it. On Linux it can tell whether the main thread works; on Windows it says how much the whole server works.
 
 ## Ideas considered and not used
 
@@ -564,32 +634,57 @@ much on average.
 
 ## Reading the output
 
-The figures here are examples; yours are your server's.
+What `featherlab` says, in the server console and in Remote Admin. The figures are examples; yours are your server's.
 
-- `Removed 143 items and 12 bodies (sealed zones 150, old 5); merged 6 ammo boxes into others.` Objects removed and
-  merged since the last line, with the reason.
-- `A server frame took 412 ms (scripts 390 ms); a garbage collection ran during it (2 more slow frames since the last warning, the slowest 300 ms). 38 players, 1873 network objects, 402 items, 61 bodies.`
-  The counts help you tell whether slow frames come with many objects. `402 items (35 moving)` means that 35 of them fall, roll
-  or never come to rest, which keeps the physics busy. A garbage collection during the frame points at Mono's garbage
-  collector, usually because some plugin allocates a lot.
-- `Load: busy 9.8 ms per frame (59% of the 16.7 ms a frame may take at 60 TPS), network receive 0.40 ms, network send 1.10 ms, ...`
-  "Busy" is how long the server works on a frame. Near 100% it cannot keep its tick rate. "At least" means only a part of
-  the frame could be measured.
-- `  Each frame: receiving 0.2 ms, physics 0.9 ms, scripts 3.1 ms, animation and sending 5.0 ms, the end of the frame 0.6 ms.`
-  Where that time goes. "Scripts" is the game's and the plugins' own code.
-- `... slowest second 58.1 TPS, slowest frame 55 ms (scripts 42 ms, the end of the frame 8 ms, with a garbage collection).`
-  What the slowest frame was spent on. Long scripts are usually a plugin's.
-- `Player updates: FeatherLab's, 0.31 ms per tick for 40 players; together with CedMod's wallhack protection, for 262 of 1,560 pairs of players; 12,400 results compared with the game's and theirs, 0 differences; far players hidden: 410 now.`
-  With CedMod or EXILED it says for how many pairs they decide. Any difference would mean that something is wrong; three turn it off.
-- `Worker threads: 4 of Unity's 27 (with 4 instead of 27 and 30 players the main thread works 5.01 instead of 5.00 ms per frame, and the whole server needs 0.48 instead of 0.78 processor cores).`
-- `Doors and lockers: 291 of 296 rest until they move.`
-- `Players' animation on the server: 14 of 32 humans rest because no enemy is near; everyone else in every third frame, that saves 0.33 of the 8.50 ms the main thread works per frame (measured with 20 players).`
-  "Until a first player has shown that the animation goes on properly", "until 6 are awake" and "to measure what that saves" are
-  normal in the first minutes with players.
-- `  Measured: every third frame against every frame (8.50 ms), switched off: -0.05 ms saved (+-0.04); graph stopped: 0.33 ms saved (+-0.05); culled: 0.23 ms saved (+-0.05).`
-  What each of the three ways did for the main thread's frame.
-- `Looks on the server: 412 bones of 30 player models no longer copied for looks.`
-- `  Also off: 262 screens and 88 turning parts on the map, 14 gun skins, 155 screen effects.`
-- `Hit registration: FeatherLab's. This round: 1204 shots, 412 of them hit; 37 bullets the game would have missed (the body stood differently 30, another player had moved 7); 4 body hits were headshots.`
-- `  Cover: 18 hits on somebody who had just gone out of sight, 90 ms before on average; 6 shots not counted because that was longer ago than 200 ms.`
-- `Round report (14 min 32 s, up to 38 players): 59.7 TPS average, slowest second 48.0 TPS, slowest frame 182 ms, ...`
+```
+FeatherLab 1.2.0 for SCP:SL 15.0: everything works
+
+SERVER NOW
+TPS         59.9 of 60; last minute 59.8, slowest second 56.1
+Load        11.6 of 16.7 ms per frame (70%)
+            receiving 0.3, physics 2.1, scripts 5.8, animation 3.1, end 0.3 ms
+Players     23; ping 20 to 186 ms, half of them up to 53 ms
+World       1,012 network objects, 380 items, 9 bodies
+Memory      287 MB; 6 garbage collections in the last minute, about 13 ms each
+
+THIS ROUND, 14 min 2 s
+TPS         59.9 on average, slowest second 54.5
+Slow        6 frames over 50 ms; the longest 118 ms (106 without a processor)
+            why: 5x no free processor, 1x much to do
+Memory      up to 291 MB; 96 garbage collections, about 13 ms each
+Shots       1,175 fired, 47% hit; 45 bullets hit only thanks to FeatherLab
+Cleanup     84 items and 21 bodies removed (old), 12 ammo boxes merged
+
+WHAT FEATHERLAB DOES
+Positions   all worked out in 0.31 ms per tick
+Left out    71 views of far players, 214 far items
+At rest     411 of 418 doors, 1,421 effects, 6 of 19 humans
+Own work    0.38 ms per frame
+```
+
+- **Load**: how long the server works on a frame, of the time it has at its tick rate. Near 100% it cannot keep the TPS. Under it, where that
+  time goes: what players sent ("receiving"), the physics engine, the game's and the plugins' own code ("scripts"), the players' animation
+  and sending everything out ("animation"), and what comes after that ("end"). "At least" means that only a part of the frame could be measured.
+- **World**: `380 items (35 moving)` means that 35 of them fall, roll or never come to rest, which keeps the physics busy.
+- **Slow**: [why a frame was slow](#monitor-and-featherlabs-own-work). `featherlab slow` has them one by one.
+- **Shots**: how many hit somebody, and how many bullets the game alone would have missed. `featherlab hits` has them by the shooters' ping.
+- **Machine**: this line is only there when the machine holds the server back, and says what helps.
+- A part of FeatherLab that does not work is in a line of its own at the end, with the reason.
+
+`featherlab details` goes through every part. Some of its lines:
+
+- `Positions   0.31 ms per tick for 23 players; all 25,326 checks against the game's own agree`: once per tick FeatherLab compares one of its results with
+  the game's. With CedMod or EXILED it also says for how many pairs of players they decide. Three differences turn this part off.
+- `Animation   6 of 19 humans, because no enemy is near`, and under it `the others in every third frame, saving 0.3 of 8.5 ms per frame`. "Still being
+  tried out" and "measuring what that saves" are normal in the first minutes with players.
+- `Threads     4 of Unity's 27 work, the others rest`, and under it what was measured with 4 of them and with all.
+- `Own work    0.38 ms per frame, at most 3.7 (cleanup)`, and under it the parts of FeatherLab that take the most.
+- `Waiting     0.2% of this round, ready to go on but without a processor`: several percent mean that the machine has too much to do.
+
+In the console, without being asked:
+
+- `Cleanup: 84 items and 21 bodies removed (old), 12 ammo boxes merged.` What was removed since the last line, and why: `old`, `over the limit`,
+  `in sealed zones` or `fallen out of the map`.
+- `A server frame took 412 ms (scripts 390) (2 more slow frames since the last warning, the slowest 300 ms). 38 players, 1,873 network objects, 402 items, 61 bodies.`
+  The counts help to tell whether slow frames come with many objects.
+- `Round over after 14 min 32 s, up to 38 players`, and under it the figures of the whole round.

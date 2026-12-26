@@ -17,9 +17,10 @@ namespace FeatherLab
     /// </para>
     /// <para>
     /// FeatherLab measures on the running server, with players on it, whether it does as well with a few of them: all of them and a
-    /// few in turns, and how long the main thread is busy with each (FrameTrial). If it is not busy for longer, and either it is
-    /// faster or the server as a whole needs less processor time, the others rest from then on. It is measured again once the
-    /// server is half as busy again as it was then, so the answer is always that of the busiest time there was.
+    /// few in turns, and how long the main thread is busy with each (FrameTrial). The others rest from then on if the main thread is
+    /// certainly faster with the few, or if it is certainly not slower and the server as a whole needs less processor time. In doubt they
+    /// all stay: the main thread is what decides about the tick rate. It is measured again once the server is half as busy again as it
+    /// was then, so the answer is always that of the busiest time there was.
     /// </para>
     /// <para>
     /// The switch is Unity's own (JobsUtility.JobWorkerCount: the most that may be active at once), meant for servers that share a
@@ -39,6 +40,9 @@ namespace FeatherLab
 
         /// <summary>The server as a whole has to need at least this much less processor time to call it less.</summary>
         internal const double Less = 0.03;
+
+        /// <summary>Rounds after which a trial ends without a clear answer (about a minute and a half).</summary>
+        internal const int Rounds = 100;
 
         /// <summary>Measured again when the main thread is this many times as busy as it was in the last trial.</summary>
         internal const double Heavier = 1.5;
@@ -70,8 +74,8 @@ namespace FeatherLab
 
         private sealed class Verdict
         {
-            public bool Few;
-            public double Full, Saved, Error, CoresAll, CoresFew;
+            public bool Few, Faster, Even;
+            public double Full, Saved, CoresAll, CoresFew;
             public int With;
         }
 
@@ -230,7 +234,7 @@ namespace FeatherLab
 
         private void Begin(double now)
         {
-            _trial = new FrameTrial(2);
+            _trial = new FrameTrial(2, Rounds, Even);
             _trialWith = _bodies;
             _waits = false;
             _cpuWay = -1;
@@ -271,11 +275,12 @@ namespace FeatherLab
         {
             var v = new Verdict
             {
-                Full = _trial.First, Saved = _trial.Saved(1), Error = _trial.Error(1), With = _trialWith,
+                Full = _trial.First, Saved = _trial.Saved(1), With = _trialWith,
                 CoresAll = _wall[0] > 0 ? _cpu[0] / _wall[0] : double.NaN, CoresFew = _wall[1] > 0 ? _cpu[1] / _wall[1] : double.NaN,
             };
-            bool faster = v.Saved > FrameTrial.Sure * v.Error, slower = v.Saved < -Even * v.Full, less = v.CoresFew < (1 - Less) * v.CoresAll;
-            v.Few = !slower && (faster || less);
+            v.Faster = v.Saved > FrameTrial.Sure * _trial.Error(1);
+            v.Even = _trial.NoWorse(Even);
+            v.Few = v.Faster || v.Even && v.CoresFew < (1 - Less) * v.CoresAll;
             bool news = _verdict == null || _verdict.Few != v.Few;
             _verdict = v;
             _trial = null;
@@ -283,15 +288,15 @@ namespace FeatherLab
             _load = v.Full;
             Use(v.Few ? Few : _own);
             if (news)
-                Log.Info("Worker threads: " + (v.Few ? "the server does as well with " + Few + " of Unity's " + _own.ToString(Fmt.C) + ", the others rest from now on" : "all of Unity's " + _own.ToString(Fmt.C) + " stay in use") +
-                         " (" + What(v) + ").");
+                Log.Info("Worker threads: " + (v.Few ? Few + " of Unity's " + _own.ToString(Fmt.C) + " work from now on, the others rest" : "all of Unity's " + _own.ToString(Fmt.C) + " stay in use") + ". " + What(v) + ".");
         }
 
         private string What(Verdict v)
         {
-            string text = "with " + Few + " instead of " + _own.ToString(Fmt.C) + " and " + v.With.ToString(Fmt.C) + " players the main thread works " + Fmt.F(v.Full - v.Saved, "0.00") + " instead of " + Fmt.F(v.Full, "0.00") + " ms per frame";
+            string text = "With " + Few + " of them the main thread " + (v.Faster ? "is faster" : v.Even ? "is as fast" : "may be slower") + " (" + Fmt.F(v.Full - v.Saved, "0.00") + " instead of " + Fmt.F(v.Full, "0.00") + " ms per frame, " +
+                          Fmt.Count(v.With, "player", "players") + ")";
             if (!double.IsNaN(v.CoresAll) && !double.IsNaN(v.CoresFew))
-                text += ", and the whole server needs " + Fmt.F(v.CoresFew, "0.00") + " instead of " + Fmt.F(v.CoresAll, "0.00") + " processor cores";
+                text += (v.Faster || v.Even || v.CoresFew >= v.CoresAll ? " and" : ", although") + " the server needs " + Fmt.F(v.CoresFew, "0.00") + " instead of " + Fmt.Cores(Math.Round(v.CoresAll, 2));
             return text;
         }
 
@@ -340,20 +345,32 @@ namespace FeatherLab
             return _bodies >= Enough && FrameClock.Installed && (_verdict == null || _load >= Heavier * _verdict.Full) ? "about to measure how many worker threads the server needs" : null;
         }
 
-        public string Describe(Settings s)
+        /// <summary>How many there are at this moment. The freeze log asks, from another thread.</summary>
+        public string Doing
         {
-            if (_broken) return "Unity's own number (" + _why + ")";
-            if (s.WorkerThreads == 0) return "Unity's own number (job_worker_threads is 0)";
-            if (_dedicated == false) return "Unity's own number (this is not a dedicated server)";
-            if (_own < 0) return "not looked at yet";
-            string of = _now.ToString(Fmt.C) + " of Unity's " + _own.ToString(Fmt.C);
-            if (s.WorkerThreads > 0) return of + " (job_worker_threads)";
-            if (_own <= Few + 1) return _own.ToString(Fmt.C) + ", too few to let some rest";
-            if (Measuring) return "all " + _own.ToString(Fmt.C) + " and only " + Few + " in turns, to measure what the server needs (round " + (_trial.Rounds + 1).ToString(Fmt.C) + ")";
-            if (_verdict == null)
-                return FrameClock.Installed ? of + " until " + (_bodies < Enough ? Enough.ToString(Fmt.C) + " players are there: then FeatherLab measures" : "FeatherLab has measured") + " whether the server needs them all"
-                                            : of + ", because it cannot be measured here whether the server needs them all";
-            return of + " (" + What(_verdict) + ")";
+            get { return _own < 0 ? null : _now.ToString(Fmt.C) + " of Unity's " + _own.ToString(Fmt.C) + " worker threads" + (Measuring ? ", being measured" : ""); }
+        }
+
+        public Part Tell(Settings s)
+        {
+            string all = _own < 0 ? "Unity's own number" : "all of Unity's " + _own.ToString(Fmt.C);
+            if (_broken) return Part.Broken(_why + "; the server uses " + all);
+            if (s.WorkerThreads == 0) return Part.Off("job_worker_threads is 0: " + all + " work");
+            if (_dedicated == false) return Part.Off("this is not a dedicated server");
+            if (_own < 0) return Part.Waits("not looked at yet");
+            string few = _now.ToString(Fmt.C) + " of Unity's " + _own.ToString(Fmt.C) + " work";
+            if (s.WorkerThreads > 0) return Part.Works(few + " (job_worker_threads)");
+            if (_own <= Few + 1) return Part.Works(all + " work: too few to let some rest");
+            if (Measuring) return Part.Works(all + " or only " + Few + ", measuring what the server needs (round " + (_trial.Rounds + 1).ToString(Fmt.C) + ")");
+            if (_verdict != null) return Part.Works((_verdict.Few ? few + ", the others rest" : all + " work") + "\n" + Figures(_verdict));
+            return Part.Waits(all + " work; what the server needs " + (!FrameClock.Installed ? "cannot be measured here" : _bodies < Enough ? "is measured from " + Enough + " players on" : "is measured in a moment"));
+        }
+
+        /// <summary>"with 4: 12.30 instead of 12.32 ms per frame, 1.28 instead of 1.5 processors".</summary>
+        private static string Figures(Verdict v)
+        {
+            return "with " + Few + ": " + Fmt.F(v.Full - v.Saved, "0.00") + " instead of " + Fmt.F(v.Full, "0.00") + " ms per frame" +
+                   (double.IsNaN(v.CoresAll) || double.IsNaN(v.CoresFew) ? "" : ", " + Fmt.F(v.CoresFew, "0.00") + " instead of " + Fmt.Cores(Math.Round(v.CoresAll, 2)));
         }
     }
 }

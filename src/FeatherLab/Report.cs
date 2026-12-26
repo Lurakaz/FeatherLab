@@ -1,244 +1,351 @@
 using System;
 using System.Collections.Generic;
-using System.Text;
 using FeatherLab.Hits;
 
 namespace FeatherLab
 {
-    /// <summary>Texts for the console and the featherlab command.</summary>
+    /// <summary>What FeatherLab has to say: the answers of the featherlab command and the report at the end of a round.</summary>
     internal static class Report
     {
-        public static string Round(double now)
+        private static readonly string[] ZoneNames = { "Light", "Heavy", "Entrance" };
+        private static readonly Zone[] Zones = { Zone.Lcz, Zone.Hcz, Zone.Ez };
+
+        // ---- the parts ---------------------------------------------------------------------------------------------------------------
+
+        private struct Named
+        {
+            public string Name;
+            public Part Part;
+
+            /// <summary>The first row of a new group.</summary>
+            public string Group;
+        }
+
+        private static readonly Part Missing = Part.Broken("see the console");
+
+        /// <summary>Every part of FeatherLab and what it says about itself, in the order "featherlab details" shows them.</summary>
+        private static List<Named> Parts(Settings s)
+        {
+            var parts = new List<Named>();
+            Group(parts, "Sent to players");
+            Add(parts, "Positions", () => PlayerUpdates.Tell(s));
+#if SL15
+            Add(parts, "Far players", () => PlayerUpdates.TellFar(s));
+#endif
+            Add(parts, "Objects", () => ObjectUpdates.Tell(s));
+            Add(parts, "Far items", () => Core.Hiding == null ? Missing : Core.Hiding.Tell(s));
+            Group(parts, "At rest on the server");
+            Add(parts, "Doors", () => Core.Doors == null ? Missing : Core.Doors.Tell(s));
+            Add(parts, "Cameras", () => Core.Cameras == null ? Missing : Core.Cameras.Tell(s));
+            Add(parts, "Effects", () => Core.Effects == null ? Missing : Core.Effects.Tell(s));
+            Add(parts, "Animation", () => Core.Animation == null ? Missing : Core.Animation.Tell(s));
+            Add(parts, "Looks", () => Core.Looks == null ? Missing : Core.Looks.Tell(s));
+            Add(parts, null, () => Core.Scene == null ? Missing : Core.Scene.Tell(s));
+            Add(parts, "Bodies", () => Core.Freeze == null ? Missing : Core.Freeze.Tell(s));
+            Add(parts, null, () => Core.Visuals == null ? Missing : Core.Visuals.Tell(s));
+            Add(parts, "Toys", () => Core.Toys.Tell(s));
+            Add(parts, "Lights", () => LightToys(s));
+            Add(parts, "Threads", () => Core.Workers == null ? Missing : Core.Workers.Tell(s));
+            Group(parts, "Cleanup");
+            Add(parts, "Old items", () => s.Items.Tell(Core.GameplayChangesAllowed || s.DryRun));
+            Add(parts, "Old bodies", () => s.Bodies.Tell(Core.GameplayChangesAllowed || s.DryRun));
+            Add(parts, "Zones", () => ZoneState(s));
+            Add(parts, "Sight", () => Sight(s));
+            Add(parts, "Gas", () => Core.Gas.Tell(s));
+            Add(parts, "This round", () => Part.Works(Cleaned(Core.Janitor) ?? "nothing removed"));
+            Group(parts, "Hit registration");
+            Add(parts, "Shots", () => HitRegistration.Tell(s));
+            Add(parts, "Late shots", () => HitRegistration.On ? ShotQueue.Failure == null ? Part.Works(ShotQueue.State) : Part.Broken(ShotQueue.Failure) : (Part?)null);
+            Group(parts, "FeatherLab itself");
+            Add(parts, "Own work", () => Part.Works(Own(true)));
+            Add(parts, "Data log", () => DataLog.Tell(s));
+            Add(parts, "Freeze log", () => FreezeLog.Tell(s));
+            Add(parts, "Transparent", () => Part.Works(Core.Transparent ? "yes" : "no: " + (Core.NotTransparentBecause ?? "an option that changes gameplay is on")));
+            Add(parts, "Errors", () => Safe.Total == 0 ? Part.Works("none") : new Part { State = Part.Kind.Broken, Text = Safe.Summary() });
+            return parts;
+        }
+
+        private static string _group;
+
+        private static void Group(List<Named> parts, string name)
+        {
+            _group = name;
+        }
+
+        private static void Add(List<Named> parts, string name, Func<Part?> tell)
+        {
+            Part? part;
+            try
+            {
+                part = tell();
+            }
+            catch (Exception e)
+            {
+                Safe.Report("status of " + (name ?? "a part").ToLowerInvariant(), e);
+                part = Part.Broken("it could not be asked (" + e.GetType().Name + ")");
+            }
+            if (part == null) return;
+            parts.Add(new Named { Name = name, Part = part.Value, Group = _group });
+            _group = null;
+        }
+
+        private static Part? LightToys(Settings s)
+        {
+            int lights, shadowed;
+            ToyLights.Count(out lights, out shadowed);
+            if (lights <= 0) return null;
+            string text = Fmt.Count(lights, "light toy", "light toys") + ", " + shadowed.ToString("N0", Fmt.C) + " of them with shadows";
+            if (s.ToyLightShadowsOff) return Part.Works(text + "; FeatherLab turned " + Core.Lights.Changed.ToString("N0", Fmt.C) + " off");
+            return shadowed == 0 ? Part.Works(text) : new Part { State = Part.Kind.Off, Text = text + ". Each costs every player frames: keep_light_toy_shadows: false turns them off" };
+        }
+
+        private static Part? ZoneState(Settings s)
+        {
+            if (!s.SealedZones) return Part.Off("clean_sealed_zones is off");
+            if (!World.RoundInProgress()) return Part.Waits("no round is in progress");
+            if (!Core.Janitor.HasLastWorld) return Part.Waits("not looked at yet");
+            WorldState w = Core.Janitor.LastWorld;
+            var states = new List<string>();
+            for (int i = 0; i < Zones.Length; i++)
+                states.Add(ZoneNames[i] + (!w.Sealed(Zones[i]) ? " open" : w.Occupied(Zones[i]) ? " sealed, but a living player is inside" : w.Unplaced > 0 ? " sealed, but a living player is outside every room" : " sealed and cleaned"));
+            return Part.Works(string.Join(", ", states.ToArray()) + (w.KeepsBodiesForRoles ? "; some bodies are kept for SCP-3114's disguise or for the flamingos" : ""));
+        }
+
+        /// <summary>Only when it does not work.</summary>
+        private static Part? Sight(Settings s)
+        {
+            bool wanted = s.Bodies.Enabled && s.Bodies.KeepInSight || s.Items.Active && s.Items.KeepInSight;
+            return wanted && World.SightWorks == false ? Part.Broken("what players can see cannot be found out here, only keep_distance protects objects") : (Part?)null;
+        }
+
+        /// <summary>"16 items and 6 bodies removed (22 old), 1 ammo box merged", or null.</summary>
+        private static string Cleaned(Janitor j)
+        {
+            if (j.Removed.Any) return j.Removed.Text();
+            return j.WouldRemove.Any ? "dry run, it would be: " + j.WouldRemove.Text() : null;
+        }
+
+        private static string Own(bool parts)
         {
             Monitor m = Core.Monitor;
-            Janitor j = Core.Janitor;
-            GasControl g = Core.Gas;
+            bool round = !double.IsNaN(m.OwnAverageMs);
+            string text = Fmt.F(round ? m.OwnAverageMs : m.LastOwnAvgMs, "0.00") + " ms per frame";
+            if (!parts) return text;
+            string most = OwnWork.Text(0.005, 5);
+            return text + (round ? ", at most " + Fmt.F(m.OwnMaxMs, "0.0") + " (" + OwnWork.Peak() + ")" : "") + (most.Length == 0 ? "" : "\n" + most);
+        }
+
+        // ---- featherlab ----------------------------------------------------------------------------------------------------------------
+
+        /// <summary>How the server runs, and the most important of what FeatherLab does.</summary>
+        public static Page Overview()
+        {
+            var page = new Page();
+            if (!Core.Enabled) return page.Title("FeatherLab is not enabled.", Tone.Warning);
+            Monitor m = Core.Monitor;
             Settings s = Core.Settings;
-            PerfFigures f = m.Round;
-            var sb = new StringBuilder();
-            sb.Append("Round report (").Append(Fmt.Duration(now - f.Start));
-            if (f.MaxPlayers > 0) sb.Append(", up to ").Append(Fmt.Count(f.MaxPlayers, "player", "players"));
-            sb.Append("): ");
-            if (f.Frames > 0) sb.Append(f.Describe(s.HitchMs, m.TargetTps)).Append(". ");
-            else sb.Append("no frames measured (frames count only during a round with players connected). ");
-            if (f.MaxHeapBytes > 0) sb.Append("Managed heap up to ").Append(Mb(f.MaxHeapBytes)).Append(". ");
-            sb.Append(CleanupLine(j));
-            if (g.OffCount > 0)
+            List<Named> parts = Parts(s);
+            Title(page, s, parts);
+            page.Heading("Server now");
+            Now(page, m);
+            Problems(page);
+
+            bool inRound = World.RoundInProgress();
+            if (m.RoundActive && m.Round.Frames > 0)
             {
-                sb.Append(" Decontamination gas turned off ").Append(Fmt.Count(g.OffCount, "time", "times"));
-                if (g.BackOnCount > 0) sb.Append(" (switched back on ").Append(Fmt.Count(g.BackOnCount, "time", "times")).Append(" because a living player got in)");
-                sb.Append('.');
+                page.Heading("This round", ", " + Fmt.Duration(Clock.Now - m.Round.Start));
+                m.Round.Rows(page, m.TargetTps, false);
+                Happened(page);
             }
-            StaticToys t = Core.Toys;
-            if (t.MadeStatic > 0 || t.MadeMoving > 0)
-            {
-                sb.Append(" Admin toys made static: ").Append(t.MadeStatic.ToString(Fmt.C));
-                if (t.MadeMoving > 0) sb.Append(" (made non-static again because they moved: ").Append(t.MadeMoving.ToString(Fmt.C)).Append(')');
-                sb.Append('.');
-            }
-            if (HitRegistration.On)
-            {
-                Tally hits = HitStats.Sum();
-                if (hits.Shots > 0) sb.Append(" Hit registration: ").Append(HitStats.Text(hits)).Append("; ").Append(HitStats.Fairness(hits)).Append('.');
-            }
-            if (j.PostponedFrames > 0)
-                sb.Append(" Cleanup work postponed in ").Append(Fmt.Count(j.PostponedFrames, "slow frame", "slow frames")).Append('.');
-            if (double.IsNaN(m.OwnAverageMs)) sb.Append(" FeatherLab's own work: not measured.");
             else
-                sb.Append(" FeatherLab's own work: ").Append(Fmt.F(m.OwnAverageMs, "0.000")).Append(" ms per frame on average, ")
-                  .Append(Fmt.F(m.OwnMaxMs, "0.00")).Append(" ms at most.");
-            return sb.ToString();
+            {
+                page.Heading("This round");
+                page.Row(null, !inRound ? "No round is in progress." : m.Measuring ? "It has only just begun." : "No players are on: nothing is measured.", Tone.Dim);
+            }
+
+            page.Heading("What FeatherLab does");
+            Does(page, s);
+            foreach (Named p in parts)
+                if (p.Part.State == Part.Kind.Broken) page.Row(p.Name ?? "Looks", p.Part);
+            page.Raw("");
+            page.Raw("\"featherlab details\" shows every part, \"featherlab help\" all commands.", Tone.Dim);
+            return page;
         }
 
-        private static string CleanupLine(Janitor j)
+        private static void Title(Page page, Settings s, List<Named> parts)
         {
-            if (!j.Removed.Any && !j.WouldRemove.Any) return "Cleanup: nothing removed.";
-            var parts = new List<string>();
-            if (j.Removed.Any) parts.Add(j.Removed.Describe());
-            if (j.WouldRemove.Any) parts.Add("dry run would have removed " + j.WouldRemove.Removals());
-            return "Cleanup: " + string.Join("; ", parts.ToArray()) + ".";
+            int broken = 0;
+            foreach (Named p in parts)
+                if (p.Part.State == Part.Kind.Broken && p.Name != "Errors") broken++;
+            string state = broken > 0 ? Fmt.Count(broken, "part does", "parts do") + " not work" : Safe.Total > 0 ? Fmt.Count(Safe.Total, "error", "errors") : "everything works";
+            page.Title("FeatherLab " + Core.PluginVersion + " for SCP:SL " + Core.BuiltFor + ": " + state + (s.DryRun ? ". DRY RUN: nothing is removed" : ""), broken > 0 || Safe.Total > 0 ? Tone.Warning : Tone.Good);
         }
 
-        public static string Status()
+        private static void Now(Page page, Monitor m)
         {
-            if (!Core.Enabled) return "FeatherLab is not enabled.";
-            Monitor m = Core.Monitor;
-            Janitor j = Core.Janitor;
-            Settings s = Core.Settings;
-            var sb = new StringBuilder();
-            sb.Append("FeatherLab ").Append(Core.PluginVersion);
-            if (Core.Transparent) sb.Append(" (transparent)");
-            else sb.Append(" (not transparent: ").Append(Core.NotTransparentBecause ?? "a gameplay-changing option is on").Append(')');
-            if (s.DryRun) sb.Append(", DRY RUN: nothing is removed");
-            sb.Append('\n');
-
             int target = m.TargetTps > 0 ? m.TargetTps : World.TargetTps();
-            sb.Append("Server now: ").Append(Fmt.F(m.LastTps, "0.0")).Append(" TPS");
-            if (target > 0) sb.Append(" (target ").Append(target.ToString(Fmt.C)).Append(')');
-            sb.Append(", ").Append(Fmt.Count(World.PlayerCount(), "player", "players")).Append(", ").Append(Monitor.Objects()).Append(".\n");
-
-            var load = new List<string>();
-            if (!double.IsNaN(m.LastWorkMs)) load.Add(Monitor.WorkText(m.LastWorkMs, target, m.LastWorkWhole));
-            if (!double.IsNaN(m.LastReceiveMs)) load.Add("network receive " + Fmt.F(m.LastReceiveMs, "0.00") + " ms");
-            if (!double.IsNaN(m.LastMirrorMs)) load.Add("network send " + Fmt.F(m.LastMirrorMs, "0.00") + " ms");
-            int gcSeconds;
-            int gcs = m.GcsLastMinute(out gcSeconds);
-            if (gcSeconds > 0) load.Add(Fmt.Count(gcs, "garbage collection", "garbage collections") + " in the last " + Fmt.Duration(gcSeconds));
-            if (m.LastHeapBytes > 0) load.Add("managed heap " + Mb(m.LastHeapBytes));
-            if (load.Count > 0) sb.Append("Load: ").Append(string.Join(", ", load.ToArray())).Append(".\n");
-            string frame = m.PartsText();
-            if (frame != null) sb.Append("  Each frame: ").Append(frame).Append(".\n");
-
             double low, avg;
             SlowFrame worst;
             int secs;
             m.LastMinute(out low, out avg, out worst, out secs);
-            if (secs > 0)
-            {
-                sb.Append("Last ").Append(Fmt.Count(secs, "measured second", "measured seconds")).Append(": ").Append(Fmt.F(avg, "0.0"))
-                  .Append(" TPS average, slowest second ").Append(Fmt.F(low, "0.0")).Append(" TPS, slowest frame ").Append(worst.Text(true)).Append(".\n");
-            }
-            bool inRound = World.RoundInProgress();
-            if (m.RoundActive && m.Round.Frames > 0)
-                sb.Append("This round so far: ").Append(m.Round.Describe(s.HitchMs, target)).Append(".\n");
-            else if (!m.Measuring)
-                sb.Append(inRound ? "Not measuring: no players are connected.\n" : "Not measuring: no round is in progress.\n");
+            page.Row("TPS", Fmt.F(m.LastTps, "0.0") + (target > 0 ? " of " + target.ToString(Fmt.C) : "") +
+                            (secs > 0 ? "; " + (secs < 60 ? "last " + Fmt.Duration(secs) : "last minute") + " " + Fmt.F(avg, "0.0") + ", slowest second " + Fmt.F(low, "0.0") : ""));
+            if (!double.IsNaN(m.LastWorkMs)) page.Row("Load", Monitor.WorkText(m.LastWorkMs, target, m.LastWorkWhole));
+            string frame = m.PartsText();
+            if (frame != null) page.Row(null, frame);
+            string pings = Safe.Get("status pings", World.Pings, null);
+            page.Row("Players", World.PlayerCount().ToString(Fmt.C) + (pings == null ? "" : "; " + pings));
+            page.Row("World", Monitor.Objects());
+            int gcSeconds;
+            int gcs = m.GcsLastMinute(out gcSeconds);
+            var memory = new List<string>();
+            if (m.LastHeapBytes > 0) memory.Add(Fmt.Mb(m.LastHeapBytes));
+            if (gcSeconds > 0) memory.Add(m.Round.GcText(gcs, " in the last " + (gcSeconds < 60 ? Fmt.Duration(gcSeconds) : "minute")));
+            if (memory.Count > 0) page.Row("Memory", string.Join("; ", memory.ToArray()));
+        }
 
-            sb.Append("Player updates: ").Append(Text("player updates status", () => PlayerUpdates.Describe(s))).Append(".\n");
-            sb.Append("Object updates: ").Append(Text("object updates status", () => ObjectUpdates.Describe(s))).Append(".\n");
-            sb.Append("Status effects: ").Append(Core.Effects == null ? "not available (see the console)" : Text("idle effects status", () => Core.Effects.Describe(s))).Append(".\n");
-            sb.Append("Doors and lockers: ").Append(Core.Doors == null ? "not available (see the console)" : Text("idle doors status", () => Core.Doors.Describe(s))).Append(".\n");
-            sb.Append("Players' animation on the server: ").Append(Core.Animation == null ? "not available (see the console)" : Text("player animation status", () => Core.Animation.Describe(s))).Append(".\n");
+        /// <summary>What the owner of the machine should know.</summary>
+        private static void Problems(Page page)
+        {
+            bool first = true;
+            foreach (string problem in Machine.Advice())
+            {
+                page.Row(first ? "Machine" : null, problem, Tone.Warning);
+                first = false;
+            }
+        }
+
+        /// <summary>The shots and the cleanup of this round.</summary>
+        private static void Happened(Page page)
+        {
+            Tally shots = HitRegistration.On ? HitStats.Sum() : new Tally();
+            if (shots.Shots > 0) page.Row("Shots", HitStats.Text(shots));
+            string cleaned = Cleaned(Core.Janitor);
+            if (cleaned != null) page.Row("Cleanup", cleaned);
+        }
+
+        /// <summary>The parts that have something to show for it, in a few words.</summary>
+        private static void Does(Page page, Settings s)
+        {
+            double ms = PlayerUpdates.LastMs;
+            if (PlayerUpdates.On && !double.IsNaN(ms)) page.Row("Positions", "all worked out in " + Fmt.F(ms, "0.00") + " ms per tick");
+            var less = new List<string>();
 #if SL15
-            string ways = Core.Animation == null ? null : Text("player animation status", () => Core.Animation.DescribeWays(s));
-            if (ways != null) sb.Append("  Measured: ").Append(ways).Append(".\n");
+            if (PlayerUpdates.FarHidden > 0) less.Add(Fmt.Count(PlayerUpdates.FarHidden, "view", "views") + " of far players");
 #endif
-            sb.Append("Worker threads: ").Append(Core.Workers == null ? "not available (see the console)" : Text("worker threads status", () => Core.Workers.Describe(s))).Append(".\n");
-            sb.Append("Looks on the server: ").Append(Core.Looks == null ? "left on (see the console)" : Text("server visuals status", () => Core.Looks.Describe(s))).Append(".\n");
-            string scene = Core.Scene == null ? "Screens, turning parts and guns: left on (see the console)" : Text("looks on the server status", () => Core.Scene.Describe(s));
-            if (scene != null) sb.Append("  ").Append(scene).Append(".\n");
-            sb.Append("Bodies: ").Append(Core.Freeze == null ? "not available (see the console)" : Text("body freeze status", () => Core.Freeze.Describe(s))).Append(".\n");
-            sb.Append("  Visible parts of the server's own copies: ").Append(Core.Visuals == null ? "left on (see the console)" : Text("body visuals status", () => Core.Visuals.Describe(s))).Append(".\n");
-            sb.Append("Cleanup: ").Append(CleanupSettings(s)).Append(".\n");
-            if (s.WantsCleanupChanges && !Core.GameplayChangesAllowed)
-                sb.Append("  body_cleanup / item_cleanup stay off until the server restarts (they were off when it started).\n");
-            if ((s.Bodies.Enabled && s.Bodies.KeepInSight) || (s.Items.Active && s.Items.KeepInSight))
-            {
-                bool? sight = World.SightWorks;
-                sb.Append("  Sight test: ").Append(sight == false ? "not available on this server, only keep_distance protects objects" : "on")
-                  .Append(", ").Append(Fmt.Count(j.Rays, "ray", "rays")).Append(" this round.\n");
-            }
-            if (s.Items.Active && s.Items.OnlyDropped && Core.Drops != null)
-                sb.Append("  Ammo boxes recognised as dropped by players: ").Append(Core.Drops.Count.ToString(Fmt.C)).Append(".\n");
-            if (inRound && j.HasLastWorld) sb.Append("  ").Append(Zones(j.LastWorld, s)).Append('\n');
-            else if (!inRound) sb.Append("  No round in progress.\n");
-            sb.Append("  This round: ").Append(CleanupLine(j).Substring("Cleanup: ".Length)).Append('\n');
+            int items = 0, copies;
+            if (Core.Hiding != null && s.HideItems) Core.Hiding.CountHidden(out items, out copies);
+            if (items > 0) less.Add(Fmt.Count(items, "far item", "far items"));
+            if (less.Count > 0) page.Row("Left out", string.Join(", ", less.ToArray()));
 
-            sb.Append("Decontamination gas: ").Append(Core.Gas.Describe(s)).Append(".\n");
-            string hiding;
-            try
-            {
-                hiding = Core.Hiding == null ? "not available (see the console)" : Core.Hiding.Describe(s);
-            }
-            catch (Exception e)
-            {
-                Safe.Report("item hiding status", e);
-                hiding = "unknown";
-            }
-            sb.Append("Items beyond the fog: ").Append(hiding).Append(".\n");
-            sb.Append("Hit registration: ").Append(Text("hit registration status", () => HitRegistration.Describe(s))).Append(".\n");
-            if (HitRegistration.On)
-            {
-                string fair = Text("hit registration status", HitRegistration.Fairness);
-                if (fair != null) sb.Append("  Cover: ").Append(fair).Append(".\n");
-                sb.Append("  Late shots ").Append(ShotQueue.State).Append(".\n");
-            }
-            string toys;
-            try
-            {
-                toys = "Admin toys: " + Core.Toys.Describe(s) + ".";
-            }
-            catch (Exception e)
-            {
-                Safe.Report("admin toy count", e);
-                toys = "Admin toys: unknown.";
-            }
-            sb.Append(toys).Append('\n');
-            sb.Append(ToysLine(s)).Append('\n');
-            sb.Append("FeatherLab's own work: ").Append(Fmt.F(m.LastOwnAvgMs, "0.000")).Append(" ms per frame on average, ")
-              .Append(Fmt.F(m.LastOwnMaxMs, "0.00")).Append(" ms at most (last second).\n");
-            sb.Append("Data log: ").Append(Text("data log status", () => DataLog.Describe(s))).Append(".\n");
-            sb.Append("Errors: ").Append(Safe.Summary()).Append('.');
-            return sb.ToString();
+            var rest = new List<string>();
+            if (Core.Doors != null && Core.Doors.Resting > 0) rest.Add(Core.Doors.Resting.ToString("N0", Fmt.C) + " of " + Core.Doors.Count.ToString("N0", Fmt.C) + " doors");
+            if (Core.Effects != null && Core.Effects.Resting > 0) rest.Add(Core.Effects.Resting.ToString("N0", Fmt.C) + " effects");
+            if (Core.Animation != null && Core.Animation.Resting > 0) rest.Add(Core.Animation.Resting.ToString(Fmt.C) + " of " + Fmt.Count(Core.Animation.Humans, "human", "humans"));
+            if (rest.Count > 0) page.Row("At rest", string.Join(", ", rest.ToArray()));
+            page.Row("Own work", Own(false));
         }
 
-        private static string Text(string part, Func<string> describe)
+        // ---- featherlab details ----------------------------------------------------------------------------------------------------------
+
+        public static Page Details()
         {
-            return Safe.Get(part, describe, "unknown");
-        }
-
-        private static string CleanupSettings(Settings s)
-        {
-            return (s.SealedZones ? "sealed zones and " : "") + (s.FallenItems ? "fallen items" : "no fallen items") + ", " + s.Bodies.Describe() + ", " + s.Items.Describe() +
-                   ", pass every " + s.ScanInterval.ToString(Fmt.C) + " s" + (s.DryRun ? ", DRY RUN (nothing is removed)" : "");
-        }
-
-        private static string ToysLine(Settings s)
-        {
-            int lights, shadowed;
-            try
+            var page = new Page();
+            if (!Core.Enabled) return page.Title("FeatherLab is not enabled.", Tone.Warning);
+            Settings s = Core.Settings;
+            List<Named> parts = Parts(s);
+            Title(page, s, parts);
+            foreach (Named p in parts)
             {
-                ToyLights.Count(out lights, out shadowed);
+                if (p.Group != null) page.Heading(p.Group);
+                page.Row(p.Name, p.Part);
             }
-            catch (Exception e)
+            string machine = Machine.Describe();
+            if (machine != null || Machine.Tells)
             {
-                Safe.Report("light toy count", e);
-                return "Light toys: unknown.";
+                page.Heading("Machine");
+                if (machine != null) page.Row("Processor", machine);
+                double waited = Core.Monitor.Round.WaitedMs, seconds = Core.Monitor.Round.Seconds;
+                if (seconds > 0 && !double.IsNaN(waited)) page.Row("Waiting", Fmt.F(waited / seconds / 10, "0.0") + "% of this round, ready to go on but without a processor");
+                foreach (string problem in Machine.Advice()) page.Row("Advice", problem, Tone.Warning);
             }
-            if (lights < 0) return "Light toys: unknown.";
-            string text = "Light toys: " + lights.ToString(Fmt.C) + ", " + shadowed.ToString(Fmt.C) + " casting shadows";
-            if (s.ToyLightShadowsOff)
-                text += " (keep_light_toy_shadows is false; FeatherLab turned off the shadows of " + Fmt.Count(Core.Lights.Changed, "light", "lights") + ")";
-            else if (shadowed > 0)
-                text += " (every shadow-casting light costs each player frames; keep_light_toy_shadows: false turns their shadows off)";
-            return text + ".";
+            return page;
         }
 
-        private static string Zones(WorldState w, Settings s)
+        // ---- featherlab slow, featherlab hits ----------------------------------------------------------------------------------------------
+
+        /// <summary>The last slow frames of the round, one by one.</summary>
+        public static Page Slow()
         {
-            if (!s.SealedZones) return "Zone cleanup is off.";
-            var parts = new List<string>
+            var page = new Page();
+            Monitor m = Core.Monitor;
+            page.Title(m.Round.Over50 == 0 ? "No frame of this round took longer than 50 ms." : Fmt.Count(m.Round.Over50, "frame", "frames") + " of this round took longer than 50 ms" + (m.TargetTps > 0 ? " (" + Fmt.F(1000.0 / m.TargetTps, "0.0") + " is what one may take)" : "") + ".");
+            string why = m.Round.CausesText(true);
+            if (why != null) page.Raw(Page.Wrap(why + ".", Page.Width, Page.Width, 0), m.Round.Causes[(int)Cause.Machine] > 0 ? Tone.Warning : Tone.Normal);
+            if (m.Round.Over50 == 0) return page;
+            page.Heading("The last ones");
+            for (int i = 0; i < m.Slow.Length; i++)
             {
-                "Light Containment " + ZoneState(w, Zone.Lcz),
-                "Heavy Containment " + ZoneState(w, Zone.Hcz),
-                "Entrance " + ZoneState(w, Zone.Ez),
-            };
-            string text = string.Join("; ", parts.ToArray()) + ".";
-            if (w.KeepsBodiesForRoles) text += " Some bodies are kept for SCP-3114's disguise or for the flamingos.";
-            return text;
+                SlowFrame f = m.Slow[(m.SlowNext + i) % m.Slow.Length];
+                if (f != null) page.Row(f.At.ToString("HH:mm:ss", Fmt.C), f.Text());
+            }
+            foreach (string problem in Machine.Advice()) page.Row("Advice", problem, Tone.Warning);
+            return page;
         }
 
-        private static string ZoneState(WorldState w, Zone z)
+        /// <summary>The round's shots, by the shooters' ping.</summary>
+        public static Page Shots()
         {
-            if (!w.Sealed(z)) return "open";
-            if (w.Occupied(z)) return "sealed, waiting (a living player is inside)";
-            if (w.Unplaced > 0) return "sealed, waiting (a living player is outside every room)";
-            return "sealed, cleaned";
+            var page = new Page();
+            Part state = HitRegistration.Tell(Core.Settings);
+            if (state.State != Part.Kind.Works) return page.Title("Hit registration: " + state.Text, state.Tone);
+            page.Title("Shots of this round");
+            HitStats.Table(page);
+            return page;
         }
 
-        private static string Mb(long bytes)
+        // ---- the round report ---------------------------------------------------------------------------------------------------------------
+
+        public static Page Round(double now)
         {
-            return Fmt.F(bytes / (1024.0 * 1024.0), "0") + " MB";
+            Monitor m = Core.Monitor;
+            GasControl g = Core.Gas;
+            PerfFigures f = m.Round;
+            var page = new Page();
+            page.Title("Round over after " + Fmt.Duration(now - f.Start) + (f.MaxPlayers > 0 ? ", up to " + Fmt.Count(f.MaxPlayers, "player", "players") : ""));
+            if (f.Frames > 0) f.Rows(page, m.TargetTps, true);
+            else page.Row("TPS", "not measured: there were no players in it");
+            Happened(page);
+            if (g.OffCount > 0)
+                page.Row("Gas", "turned off " + Fmt.Count(g.OffCount, "time", "times") + (g.BackOnCount > 0 ? ", and on again " + Fmt.Count(g.BackOnCount, "time", "times") + " because a living player got in" : ""));
+            StaticToys t = Core.Toys;
+            if (t.MadeStatic > 0 || t.MadeMoving > 0)
+                page.Row("Toys", t.MadeStatic.ToString("N0", Fmt.C) + " made static" + (t.MadeMoving > 0 ? ", " + t.MadeMoving.ToString("N0", Fmt.C) + " of them moved again" : ""));
+            page.Row("Own work", double.IsNaN(m.OwnAverageMs) ? "not measured" : Own(true));
+            if (Safe.Total > 0) page.Row("Errors", Safe.Summary(), Tone.Warning);
+            return page;
         }
 
-        public const string Help =
-            "featherlab                          performance status, and what each part of FeatherLab is doing\n" +
-            "featherlab set                      every setting and its current value\n" +
-            "featherlab set <setting> <value>    change a setting (or several: more pairs after it) until the next restart or config reload\n" +
-            "                                    (needs the ServerConfigs permission)\n" +
-            "featherlab log                      where the data log is (the file to send in with the server's own log)\n" +
-            "featherlab mark <text>              write a line of your own into the data log, to find a moment again (\"lag now\")\n" +
-            "featherlab sweep                    run a cleanup pass now with the current settings (needs the FacilityManagement permission)\n" +
-            "\"fl\" is short for \"featherlab\".";
+        // ---- help ---------------------------------------------------------------------------------------------------------------------------
+
+        private static readonly string[] Commands =
+        {
+            "featherlab", "how the server runs and what FeatherLab does",
+            "featherlab details", "every part of FeatherLab, one by one",
+            "featherlab slow", "this round's slow frames and what they went to",
+            "featherlab hits", "this round's shots by the shooters' ping",
+            "featherlab set", "every setting and its value",
+            "featherlab set NAME VALUE", "changes a setting until the next restart (more pairs may follow)",
+            "featherlab sweep", "cleans up now, with the settings as they are",
+            "featherlab log", "where the data log is: the file to send in",
+            "featherlab mark TEXT", "writes a note into the data log, for example \"lag now\"",
+        };
+
+        public static Page Help(Page page)
+        {
+            for (int i = 0; i < Commands.Length; i += 2) page.Raw(Commands[i].PadRight(27) + Page.Wrap(Commands[i + 1], Page.Width - 27, Page.Width - 27, 27));
+            page.Raw("");
+            return page.Raw("\"fl\" is short for \"featherlab\". In Remote Admin \"set\" needs the ServerConfigs", Tone.Dim).Raw("permission, \"sweep\" FacilityManagement and \"mark\" ServerConsoleCommands.", Tone.Dim);
+        }
     }
 }

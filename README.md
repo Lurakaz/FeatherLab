@@ -63,7 +63,8 @@ were off in both and are not part of these numbers, and neither is what was adde
 3. **Add Harmony** (recommended). Hit registration and object updates need it, everything else works without. Servers with CedMod or EXILED usually have it
    already. If yours does not: on [Lib.Harmony 2.3.3](https://www.nuget.org/packages/Lib.Harmony/2.3.3) press *Download package*, rename the file to
    `.zip`, and put `lib\net48\0Harmony.dll` from it into `LabAPI\dependencies\global\`.
-4. **Restart** the server and type `featherlab` in its console. It shows what every part is doing.
+4. **Restart** the server and type `featherlab` in its console or in Remote Admin. It shows how the server runs, and says so if a part of
+   FeatherLab does not work.
 
 If you have `HitLab.dll` or `HitregFix.dll`, remove it: hit registration is in FeatherLab now, and two plugins for it get in each other's way.
 
@@ -77,9 +78,10 @@ If you have `HitLab.dll` or `HitregFix.dll`, remove it: hit registration is in F
 | **Object updates** | In every frame the game goes through every object for every player, although nearly nothing changed. FeatherLab goes through the changed ones only. *Needs Harmony.* |
 | **Player animation** | The server animates players mainly to put their hit boxes in place. FeatherLab pauses that for a human while no enemy is near, and works it out in every third frame for the others (15.0), if it measures that this helps on your server. |
 | **Doors and lockers** | About 400 on every map. They rest until the moment somebody opens, closes or pries them. |
+| **SCP-079's cameras** | About 200 on every map. They rest while nobody looks through them. |
 | **Status effects** | Over 60 per player that do nothing most of the time. They rest until the effect is given. |
 | **Things only a screen needs** | Skins of bodies and guns, bones of hands and clothes without hit boxes, the map's screens, fans and turning lights: off on the server, unchanged for players. |
-| **Worker threads** | FeatherLab measures whether your server needs all of Unity's helper threads, and lets the others rest if not. |
+| **Worker threads** | FeatherLab measures whether your server needs all of Unity's helper threads, and lets the others rest if it certainly does not. |
 
 **Every player's game has less to do**
 
@@ -145,16 +147,28 @@ If a plugin FeatherLab does not know changes code it relies on, FeatherLab leave
 
 ## Commands
 
+<p align="center">
+  <img alt="What featherlab answers in Remote Admin and in the server console" src="docs/answer.png" width="820"><br>
+  <sub>What <code>featherlab</code> answers in Remote Admin and in the server console. Drawn from the plugin's own output, with example figures.</sub>
+</p>
+
 | Command | What it does |
 |---|---|
-| `featherlab` | What the server and every part of FeatherLab is doing |
+| `featherlab` | How the server runs, what happened in this round, and what FeatherLab does |
+| `featherlab details` | Every part of FeatherLab, one by one |
+| `featherlab slow` | This round's slow frames, and what each of them went to |
+| `featherlab hits` | This round's shots, by the shooters' ping |
 | `featherlab set` | Every setting and its value |
 | `featherlab set <setting> <value>` | Changes a setting at once, until the next restart |
-| `featherlab sweep` | Starts a cleanup now |
+| `featherlab sweep` | Cleans up now |
 | `featherlab log` | Where the data log is |
 | `featherlab mark <text>` | Writes a line into the data log, to find a moment again: `featherlab mark lag now` |
+| `featherlab help` | This list |
 
-`fl` is short for `featherlab`.
+`fl` is short for `featherlab`. [How to read the answers](docs/DETAILS.md#reading-the-output).
+
+**Is it the server or the machine?** On Linux, `featherlab slow` tells the frames that had too much to do from those in which the machine had no
+processor free for the server. No plugin can do anything about the second kind, but whoever runs the machine can.
 
 The settings are in `LabAPI/configs/<port>/FeatherLab/config.yml`, each with an explanation above it.
 
@@ -165,6 +179,12 @@ happened in them, errors, and what became of the players' shots. If something is
 
 It has no names, SteamIDs or IP addresses in it. Another thread writes it, so the server never waits for the disk. A file is at most 1 MB
 (half a day of a full server), and only the newest 15 stay. `data_log: false` turns it off.
+
+## If the server freezes
+
+When a server's main thread hangs, LocalAdmin restarts it after about 40 seconds, and nobody learns why. FeatherLab writes down before that what
+can be known: in which part of the frame the server hangs, what happened last, and the code it hangs in, and whether that is a plugin's. It is in the
+server console and the data log. [What the lines mean](docs/DETAILS.md#freeze-log). `freeze_log: false` turns it off.
 
 ## Questions
 
@@ -192,13 +212,15 @@ three off, FeatherLab counts as transparent.
 ## Tested
 
 - The FPS and server numbers come from test runs before 1.1.0: a 15.0 test server with dummy players, without an error in its console.
-  FeatherLab has not been measured on a real server with real players yet.
+  FeatherLab has not been measured against the plain game on a real server with real players yet.
 - The hit numbers come from a simulated shooting range: thousands of shots per row, judged by the game's own code with and without FeatherLab.
   It has the hit boxes of the game's NTF model and connections with ping, jitter and lag spikes. The numbers here are for 15.0; those for 14.2
   are within a point.
 - More than 3,000 automatic checks run the finished files next to the game's own code, and next to CedMod's and EXILED's.
-- Not tried on any running server yet: hit registration and the data log, the 14.2 file, working together with CedMod and EXILED,
-  and a few small parts (hypothermia and five more effects at rest, the guns' skins, the map's screens, fans and turning lights).
+- Version 1.1.0 has run for five rounds on a 15.0 server with up to 24 real players, at about 60 TPS, without an error of FeatherLab's in the console and
+  without a difference between its position updates and the game's. Nobody has played the same rounds without FeatherLab, so this does not say how much
+  it gained.
+- Not tried on any running server yet: what is new in 1.2.0, the 14.2 file, and working together with CedMod and EXILED.
 
 Something is not right? Open an [issue](https://github.com/Lurakaz/FeatherLab/issues) with what `featherlab` says and the data log.
 

@@ -49,6 +49,8 @@ public static partial class Harness
         BodyFreezeTest();
         BodyVisualsTest();
         IdleDoorsTest();
+        DoorScriptsTest();
+        CamerasTest();
         PlayerAnimationTest();
         ServerVisualsTest();
         SceneVisualsTest();
@@ -372,7 +374,7 @@ public static partial class Harness
         Check(wrong == null, wrong ?? servers + " random servers, " + ticks + " ticks, " + (size / 1000000) + " MB of messages as text: every message, its order and what is remembered are the same");
         Check(roles > 1000, "the tested servers had many players hidden from each other (" + roles + ")");
         Check(NetworkWriterPool.Out == 0, "every pooled writer was returned");
-        Check((long)GetF(Updates, "Checked") > 10 && Status().Contains("results compared with the game's, 0 differences"), "its own check ran too: " + Line(Status(), "Player updates"));
+        Check((long)GetF(Updates, "Checked") > 10 && Row("Positions").EndsWith(" checks against the game's own agree"), "its own check ran too: " + Row("Positions"));
 
         // How much work: the same crowd both ways, without recording.
         Start(c => { NoCleanup(c); SetF(c, "RestIdleEffects", false); SetF(c, "HideFarPlayers", false); }, false);
@@ -421,7 +423,7 @@ public static partial class Harness
         Action<NetworkWriter, FpcPositionMessage> own = FpcMessagesReadersWriters.WriteFpcPositionMessage;
         Check(Writer<FpcPositionMessage>.write != own, "in the writer's place");
         Reload(c => SetF(c, "FastPlayerUpdates", false));
-        Check(Writer<FpcPositionMessage>.write == own && !UpdatesOn && Status().Contains("Player updates: the game's own (fast_player_updates is off)."), "turned off by a reload: the game's own writer is back");
+        Check(Writer<FpcPositionMessage>.write == own && !UpdatesOn && Row("Positions") == "off (fast_player_updates is off)", "turned off by a reload: the game's own writer is back");
         Reload(c => { });
         Check(Writer<FpcPositionMessage>.write != own && UpdatesOn, "and on again");
         Plug.Disable(); Plug = null;
@@ -437,7 +439,7 @@ public static partial class Harness
         Check(!UpdatesOn && Writer<FpcPositionMessage>.write == own, "a result that differs from the game's: found by its own check and turned off for good (after " + ticks + " ticks)");
         Check(LoggedCount("fast_player_updates is off until the next restart: its own check found results that differ from the game's (visibility)") == 1, "one warning");
         Reload(c => { });
-        Check(!UpdatesOn && Status().Contains("Player updates: the game's own (its own check found"), "a reload does not turn it on again; status says why");
+        Check(!UpdatesOn && Row("Positions").StartsWith("does not work: its own check found"), "a reload does not turn it on again; status says why");
 
         // An exception in the middle of a message: the game writes that message, in full.
         Start(NoCleanup, false);
@@ -491,7 +493,7 @@ public static partial class Harness
         Check(UpdatesOn && Writer<FpcPositionMessage>.write != own, "and takes its place once it is there");
         for (int i = 0; i < 3; i++) Place(NewPlayer(Kind.Human), V(i, 0, 0));
         for (int t = 0; t < 130; t++) { FpcServerPositionDistributor.FakeLateUpdate(); Frame(1.0 / 60); }
-        Check(System.Text.RegularExpressions.Regex.IsMatch(Status(), @"Player updates: FeatherLab's, [0-9.]+ ms per tick for 2 players; "), Line(Status(), "Player updates"));
+        Check(System.Text.RegularExpressions.Regex.IsMatch(Row("Positions"), @"^[0-9.]+ ms per tick for 2 players; all [0-9]+ checks against the game's own agree$"), Row("Positions"));
     }
 
 #if SL15
@@ -524,7 +526,7 @@ public static partial class Harness
         Check(KnownRole(me, far) == RoleTypeId.Spectator && KnownRole(me, further) == RoleTypeId.Spectator, "without a radio: the two far ones are sent as spectators at once when nothing was known before");
         Check(KnownRole(scp, further) == FpcServerPositionDistributor.GetVisibleRole(scp, further) && KnownRole(dead, further) == RoleTypeId.ClassD, "SCPs and spectators: as the game");
         Check(KnownRole(me, scp) == RoleTypeId.Scp173, "a far SCP is always sent, as the game does");
-        Check(Status().Contains("far players hidden from players without a working radio: "), Line(Status(), "Player updates"));
+        Check(Row("Far players").EndsWith(" m left out, but not for players with a working radio"), Row("Far players"));
         Place(far, V(48, 0, 0)); Ticks(1);
         Check(KnownRole(me, far) == RoleTypeId.ClassD, "comes within 50 m: sent at once");
         Place(far, V(70, 0, 0)); Ticks(1);
@@ -602,7 +604,7 @@ public static partial class Harness
         Check(hiddenAfter.Take(20).SequenceEqual(Enumerable.Range(0, 20).Select(x => 19 - x)) && hiddenAfter[20] == 0, "it is back: shown one per tick");
         Reload(c => { NoCleanup(c); SetF(c, "HideFarPlayersFromRadioUsers", true); });
         Ticks(25);
-        Check(others.All(o => KnownRole(me, o) == RoleTypeId.Spectator) && Status().Contains("; far players hidden: "), "hide_far_players_from_radio_users (the default): hidden from players with a radio too");
+        Check(others.All(o => KnownRole(me, o) == RoleTypeId.Spectator) && Row("Far players").EndsWith(" m left out"), "hide_far_players_from_radio_users (the default): hidden from players with a radio too");
         Reload(c => { NoCleanup(c); SetF(c, "HideFarPlayers", false); });
         Ticks(1);
         Check(others.All(o => KnownRole(me, o) == RoleTypeId.ClassD), "hide_far_players off: as the game, at once");
@@ -764,7 +766,7 @@ public static partial class Harness
               VoiceChat.Networking.VoiceTransceiver.FakeListeners == 0, "it cannot be read: nobody is hidden any more, one warning; the rest of the player updates goes on");
         Reload(NoCleanup);
         Ticks(1);
-        Check(KnownRole(me, other) == RoleTypeId.ClassD && Status().Contains("far players sent (see the warning in the console)"), "also after a reload");
+        Check(KnownRole(me, other) == RoleTypeId.ClassD && Row("Far players") == "does not work: see the warning in the console", "also after a reload");
     }
 
     // The rule written down a second time, from what each player can see and do: 14.2's reasons to send a role but the
@@ -818,7 +820,7 @@ public static partial class Harness
         EffectFrames(3);
         Check(!fog.enabled && !sneaky.enabled, "effects that are off are switched off");
         Check(busy.enabled && late.enabled && heir.enabled && off.enabled, "effects with per-frame code of their own, their descendants, and ones that notice being switched off: never");
-        Check(active.enabled && Status().Contains("Status effects: 2 effect components of 1 player rest until their effect is given."), Line(Status(), "Status effects"));
+        Check(active.enabled && Row("Effects") == "2 parts of 1 player's status effects until one is given", Row("Effects"));
         StatusEffectBase.Calls = 0;
         EffectFrames(1);
         Check(StatusEffectBase.Calls == 5 * 60, "Unity calls 5 of the 7 now");
@@ -845,12 +847,12 @@ public static partial class Harness
         var foreign = new FogControl(); foreign.enabled = false;
         EffectPlayer(foreign);
         EffectFrames(5);
-        Check((int)GetF(GetF(T("Core"), "Effects"), "Off") == 1, "a component another plugin switched off is not FeatherLab's");
+        Check((int)GetF(GetF(T("Core"), "Effects"), "Resting") == 1, "a component another plugin switched off is not FeatherLab's");
         ReferenceHub second = ReferenceHub.AllHubs.Last();
         ReferenceHub.AllHubs.Remove(second);
         foreach (StatusEffectBase e in second.playerEffectsController.AllEffects) e.FakeDestroyed = true;
         EffectFrames(2);
-        Check(Status().Contains("1 effect component") || Status().Contains("1 effect components"), "a player who left is forgotten: " + Line(Status(), "Status effects"));
+        Check(Row("Effects").StartsWith("1 part of 1 player's status effects"), "a player who left is forgotten: " + Row("Effects"));
         Reload(c => { NoCleanup(c); SetF(c, "RestIdleEffects", false); });
         EffectFrames(1.1);
         Check(fog.enabled && !foreign.enabled && StatusEffectBase.FakeSubscribers == 0, "turned off by a reload: FeatherLab's are on again, the other plugin's not, and it no longer listens");
@@ -1155,7 +1157,7 @@ public static partial class Harness
         Run(1.2);
         Check(!skin.enabled && !Always(skin) && !helmet.enabled, "a new body: its skins and parts are switched off, and no skin is worked out in every frame any more");
         Check(((FakeOwnUpdate)body.Base.FakeChildren[0]).enabled, "nothing else on the body is touched");
-        Check(Status().Contains("  Visible parts of the server's own copies: off for 1 body (1 skin the server would otherwise work out in every frame)."), Line(Status(), "  Visible parts"));
+        Check(Row("Bodies").EndsWith(" the server's own copies of 1 body are invisible (1 skin)"), Row("Bodies"));
         Renderer second = Visual(body, true);
         helmet.enabled = true;
         Run(2.2);
@@ -1168,7 +1170,7 @@ public static partial class Harness
         Reload(c => { NoCleanup(c); SetF(c, "SkipServerVisuals", false); });
         Frame(1.0 / 60);
         Check(skin.enabled && Always(skin) && second.enabled && helmet.enabled && !hidden.enabled, "turned off by a reload: everything as it was, and a part that was off before stays off");
-        Check(Status().Contains("  Visible parts of the server's own copies: left on (skip_server_visuals is off)."), "status: off");
+        Check(!Row("Bodies").Contains("visible"), "status: off");
         Reload(NoCleanup);
         Run(1.2);
         Check(!skin.enabled && !helmet.enabled, "on again");
@@ -1185,11 +1187,11 @@ public static partial class Harness
         many[0].Destroy(); many[1].Destroy();
         foreach (var c in many[0].Base.FakeChildren) c.FakeDestroyed = true;
         Run(1.1);
-        Check(Status().Contains("off for 21 bodies (21 skins") && SafeCount() == 0, "bodies that are gone are forgotten");
+        Check(Row("Bodies").Contains("the server's own copies of 21 bodies are invisible (21 skins)") && SafeCount() == 0, "bodies that are gone are forgotten");
         ServerEvents.RaiseRoundRestarted();
         Ragdoll.All.Clear();
         Run(1.1);
-        Check(Status().Contains("  Visible parts of the server's own copies: off for 0 bodies."), "a new round: none");
+        Check(!Row("Bodies").Contains("own copies"), "a new round: none");
 
         LoopAtStart = () => ServerStatic.FakeDedicated = false;
         Start(NoCleanup);
@@ -1197,7 +1199,7 @@ public static partial class Harness
         Human(V(0, 300, 0));
         Ragdoll seen = Body(V(0, 0, 0)); Renderer seenSkin = Visual(seen, true);
         Run(3);
-        Check(seenSkin.enabled && Always(seenSkin) && Status().Contains("left on (this is not a dedicated server)"), "not a dedicated server (the host plays too): nothing is switched off");
+        Check(seenSkin.enabled && Always(seenSkin) && Row("Looks") == "off (this is not a dedicated server)" && !Row("Bodies").Contains("visible"), "not a dedicated server (the host plays too): nothing is switched off");
 
         Start(NoCleanup);
         Human(V(0, 300, 0));
@@ -1209,7 +1211,7 @@ public static partial class Harness
         Renderer.Throw = null;
         Check(oneSkin.enabled && Always(oneSkin) && LoggedCount("skip_server_visuals is off until the next restart: InvalidOperationException: fake broken renderer.") == 1, "a failure: everything on again, one warning");
         Run(3);
-        Check(oneSkin.enabled && Status().Contains("left on (see the warning in the console)"), "and it stays off");
+        Check(oneSkin.enabled && Row("Bodies").EndsWith("does not work: see the warning in the console"), "and it stays off");
     }
 
     static void FrameClockTest()
@@ -1231,19 +1233,17 @@ public static partial class Harness
         MirrorRuns = 0;
         Run(10);
         Check(MirrorRuns == 1200, "Mirror's own systems still run in every frame");
-        string st = Status();
-        Check(st.Contains("Load: busy 12.5 ms per frame (75% of the 16.7 ms a frame may take at 60 TPS), network receive 0.20 ms, network send 0.50 ms"), "the whole frame counts: 12.5 ms, where Mirror's own figure says 4.9: " + Line(st, "Load"));
-        Check(st.Contains("\n  Each frame: receiving 0.2 ms, physics 0.8 ms, scripts 2.0 ms, animation and sending 1.9 ms, the end of the frame 7.6 ms.\n"), Line(st, "  Each frame"));
+        Check(LoadRow == "12.5 of 16.7 ms per frame (75%) receiving 0.2, physics 0.8, scripts 2.0, animation 1.9, end 7.6 ms", "the whole frame counts: 12.5 ms, where Mirror's own figure says 4.9: " + LoadRow);
         PhysicsSteps = 2; Run(3);
-        Check(Status().Contains("physics 1.6 ms") && Status().Contains("busy 13.3 ms"), "physics twice in a frame: counted twice");
+        Check(LoadRow.Contains(" physics 1.6,") && LoadRow.StartsWith("13.3 of "), "physics twice in a frame: counted twice");
         PhysicsSteps = 0; Run(3);
-        Check(Status().Contains("physics 0.0 ms") && Status().Contains("busy 11.7 ms"), "and not at all");
+        Check(LoadRow.Contains(" physics 0.0,") && LoadRow.StartsWith("11.7 of "), "and not at all");
         PhysicsSteps = 1;
         Run(5, 40);
-        Check(Status().Contains("busy 12.5 ms"), "the time between frames has nothing to do with it");
+        Check(LoadRow.StartsWith("12.5 of "), "the time between frames has nothing to do with it");
         // One long frame: what it was spent on.
         Run(61);
-        Check(Line(Status(), "Last ").EndsWith("slowest frame 17 ms (the end of the frame 8 ms, waiting 4 ms, scripts 2 ms, animation and sending 2 ms)."), Line(Status(), "Last "));
+        Check(SlowRow == "no frame over 50 ms; the longest 25 ms (waiting 13, end of the frame 8)", SlowRow);
         Action<double, double, bool> slow = (seconds, scripts, gc) =>
         {
             double usual = PhaseTime[update];
@@ -1254,27 +1254,27 @@ public static partial class Harness
             Run(2);
         };
         slow(0.055, 0.042, true);
-        Check(Line(Status(), "Last ").EndsWith("slowest frame 55 ms (scripts 42 ms, the end of the frame 8 ms, with a garbage collection)."), Line(Status(), "Last "));
+        Check(SlowRow == "1 frame over 50 ms; the longest 55 ms (with a garbage collection; scripts 42, end of the frame 8)", SlowRow);
         slow(0.1, 0.002, false);
-        Check(Line(Status(), "Last ").EndsWith("slowest frame 100 ms (waiting 88 ms)."), "a frame in which the server did nothing (Windows gave its processor to someone else): " + Line(Status(), "Last "));
+        Check(SlowRow.StartsWith("2 frames over 50 ms; the longest 100 ms (waiting 88)"), "a frame in which the server did nothing (Windows gave its processor to someone else): " + SlowRow);
         slow(0.3, 0.28, true);
-        Check(Logged("A server frame took 300 ms (scripts 280 ms); a garbage collection ran during it. 1 player"), Logger.Lines.LastOrDefault(l => l.Contains("A server frame took")) ?? "no warning");
+        Check(Logged("A server frame took 300 ms (with a garbage collection; scripts 280). 1 player"), Logger.Lines.LastOrDefault(l => l.Contains("A server frame took")) ?? "no warning");
         Run(11);
         slow(0.4, 0.002, false);
-        Check(Logged("A server frame took 400 ms (waiting 388 ms). 1 player"), Logger.Lines.LastOrDefault(l => l.Contains("A server frame took")) ?? "no warning");
+        Check(Logged("A server frame took 400 ms (waiting 388). 1 player"), Logger.Lines.LastOrDefault(l => l.Contains("A server frame took")) ?? "no warning");
         // Something replaces the frame's systems: the marks are put back.
         BuildLoop();
         Run(2.1);
         Check(UnityEngine.LowLevel.PlayerLoop.FakeLoop.subSystemList.Sum(p => p.subSystemList.Length) == 16, "something replaces Unity's frame: FeatherLab's marks are back within two seconds");
         Run(14);
-        Check(Status().Contains("busy 12.5 ms") && SafeCount() == 0, "and measure as before: " + Line(Status(), "Load"));
+        Check(LoadRow.StartsWith("12.5 of ") && SafeCount() == 0, "and measure as before: " + LoadRow);
         slow(0.5, 0.3, false);
-        Check(Logged("A server frame took 500 ms (scripts 300 ms, waiting 190 ms). 1 player"), Logger.Lines.LastOrDefault(l => l.Contains("A server frame took")) ?? "no warning");
+        Check(Logged("A server frame took 500 ms (scripts 300, waiting 190). 1 player"), Logger.Lines.LastOrDefault(l => l.Contains("A server frame took")) ?? "no warning");
         // Something that does so all the time is left alone after a few times.
         for (int i = 0; i < 6; i++) { BuildLoop(); Run(2.5); }
-        Check(UnityEngine.LowLevel.PlayerLoop.FakeLoop.subSystemList.Sum(p => p.subSystemList.Length) == 10 && Status().Contains("\n  Each frame: not measured part by part (another plugin replaces Unity's frame again and again).\n"), "after the fifth time they stay out, and the status says why");
+        Check(UnityEngine.LowLevel.PlayerLoop.FakeLoop.subSystemList.Sum(p => p.subSystemList.Length) == 10 && LoadRow.EndsWith(" not measured part by part (another plugin replaces Unity's frame again and again)"), "after the fifth time they stay out, and the status says why");
         Run(3);
-        Check(Status().Contains("busy at least 4.9 ms per frame (29% of the 16.7 ms a frame may take at 60 TPS; the end of the frame is not measured)"), "the marks are gone: back to Mirror's own figure, which says so");
+        Check(LoadRow.StartsWith("at least 4.9 of 16.7 ms per frame (29%); the end of the frame is not measured"), "the marks are gone: back to Mirror's own figure, which says so");
         Plug.Disable(); Plug = null;
         Check(UnityEngine.LowLevel.PlayerLoop.FakeLoop.subSystemList.Sum(p => p.subSystemList.Length) == 10, "plugin disabled: only what was there");
 
@@ -1295,7 +1295,7 @@ public static partial class Harness
         Human(V(0, 300, 0));
         SetMirror(0.0002, 0.0005, 0.0049);
         Run(5);
-        Check(UnityEngine.LowLevel.PlayerLoop.FakeSets == 0 && Status().Contains("busy at least 4.9 ms per frame") && Status().Contains("\n  Each frame: not measured part by part (this Unity's frame has no PostLateUpdate where FeatherLab expects it).\n"),
+        Check(UnityEngine.LowLevel.PlayerLoop.FakeSets == 0 && LoadRow.StartsWith("at least 4.9 of 16.7 ms per frame") && LoadRow.EndsWith(" not measured part by part (this Unity's frame has no PostLateUpdate where FeatherLab expects it)"),
               "a Unity whose frame has no PostLateUpdate: nothing is changed, the status says why");
 
         // Another Unity that keeps its wait where FeatherLab measures.
@@ -1306,22 +1306,22 @@ public static partial class Harness
         SetMirror(0.0002, 0.0005, 0.0049);
         PhaseTime[post] = 1.0 / 60;
         Run(10);
-        Check(Status().Contains("busy at least 4.9 ms per frame"), "a frame that never shows any free time proves nothing: Mirror's own figure is used");
+        Check(LoadRow.StartsWith("at least 4.9 of 16.7 ms per frame"), "a frame that never shows any free time proves nothing: Mirror's own figure is used");
         PhaseTime[post] = 0.003;
         Run(2);
-        Check(Status().Contains("busy 3.0 ms per frame"), "until it does");
+        Check(LoadRow.StartsWith("3.0 of 16.7 ms per frame"), "until it does");
         PhaseTime[post] = 1.0 / 60;
         Run(2);
-        Check(Status().Contains("busy 16.7 ms per frame (100% of"), "from then on a full frame is a full frame");
+        Check(LoadRow.StartsWith("16.7 of 16.7 ms per frame (100%)"), "from then on a full frame is a full frame");
         PhaseTime[update] = 0.15;
         Frame(0.2);
         PhaseTime.Clear();
         Run(1);
         Round.InProgress = false;
         ServerEvents.RaiseRoundRestarted();
-        string round = Logger.Lines.Last(l => l.Contains("Round report"));
-        Check(round.Contains("; the end of the frame is not measured) on average"), "the round report says when a part of it is missing");
-        Check(round.Contains("slowest frame 200 ms (scripts 150 ms, waiting 33 ms), "), "and what the slowest frame was spent on: " + round.Substring(round.IndexOf("slowest frame"), 60));
+        string round = RoundReport();
+        Check(Row(round, "Load").Contains("; the end of the frame is not measured"), "the round report says when a part of it is missing: " + Row(round, "Load"));
+        Check(Row(round, "Slow").Contains("; the longest 200 ms (scripts 150, waiting 33)"), "and what the slowest frame was spent on: " + Row(round, "Slow"));
     }
 
     static void FrameForgeTest()
@@ -1387,7 +1387,7 @@ public static partial class Harness
         lift.Pos = V(50, 0, 0);
         Run(2.5);
         Check(lift.Freezes == 1, "but once it is out of it");
-        Check(still.Freezes == 1 && Status().Contains("Bodies: 4 bodies frozen this round, once at rest for players."), Line(Status(), "Bodies"));
+        Check(still.Freezes == 1 && Row("Bodies").StartsWith("4 frozen this round, "), Row("Bodies"));
         PlayerEvents.RaiseJoined(new PlayerJoinedEventArgs(null));
         Run(19);
         Check(still.Freezes == 1, "a player joins (their game gets every body unfrozen)");
@@ -1420,7 +1420,7 @@ public static partial class Harness
         Run(5);
         Check(falling.Freezes == 1, "but once it lies on the ground");
         ServerEvents.RaiseRoundRestarted();
-        Check(Status().Contains("Bodies: 0 bodies frozen this round"), "a new round starts at 0");
+        Check(Row("Bodies").StartsWith("0 frozen this round"), "a new round starts at 0");
 
         Start(NoCleanup);
         Human(V(0, 300, 0));
@@ -1438,7 +1438,7 @@ public static partial class Harness
         Start(c => { NoCleanup(c); SetF(c, "FreezeBodiesAfterSeconds", 0); });
         still = Body(V(0, 0, 0));
         Run(60);
-        Check(still.Freezes == 0 && Status().Contains("Bodies: not frozen (freeze_bodies_after_seconds is 0)."), "0: off");
+        Check(still.Freezes == 0 && Row("Bodies").StartsWith("off (freeze_bodies_after_seconds is 0)"), "0: off");
         Start(c => { NoCleanup(c); SetF(c, "FreezeBodiesAfterSeconds", 2); });
         Check(Logged("config.yml: freeze_bodies_after_seconds: 2 is outside 5 to 3600; using 5."), "at least 5 s (the body has to land first)");
         still = Body(V(0, 0, 0));
@@ -1491,7 +1491,7 @@ public static partial class Harness
         Check(own.FakeBase.enabled, "its plugin makes it non-static: on again");
         toys[4].FakeDestroy();
         ToyFrames(2);
-        Check(SafeCount() == 0 && Status().Contains("static ones switched off on the server"), Line(Status(), "Admin toys"));
+        Check(SafeCount() == 0 && Row("Toys").Contains(" static ones rest on the server"), Row("Toys"));
         Plug.Disable(); Plug = null;
         Check(toys.Where(t => !t.Destroyed).All(t => t.FakeBase.enabled && !t.IsStatic), "plugin disabled: every toy on and as its plugin made it");
     }
@@ -1504,8 +1504,9 @@ public static partial class Harness
         Start(NoCleanup);
         var admin = new FakeSender { Perms = PlayerPermissions.ServerConfigs };
         string r = Command(new FakeSender(), "featherlab", "set");
-        Check(LastCommandOk && r.Contains("\n  fast_player_updates: true\n") && r.Contains("\n  far_player_distance: 40\n") && r.Contains("\n  skip_server_visuals: true\n") && r.Contains("\n  body_cleanup.max_count: 30\n") && r.Contains("\n  never_hide_items: MicroHID,SCP244a,SCP244b\n") &&
-              r.Contains("\n  hit_registration.behind_cover_ms: 200\n"), "lists every setting with its value");
+        Check(LastCommandOk && System.Text.RegularExpressions.Regex.IsMatch(r, "\nfast_player_updates +true\n") && System.Text.RegularExpressions.Regex.IsMatch(r, "\nfar_player_distance +40\n") && System.Text.RegularExpressions.Regex.IsMatch(r, "\nbody_cleanup.max_count +30\n") && System.Text.RegularExpressions.Regex.IsMatch(r, "\nnever_hide_items +MicroHID, SCP244a, SCP244b\n") &&
+              System.Text.RegularExpressions.Regex.IsMatch(r, "\nhit_registration.behind_cover_ms +200\n"), "lists every setting with its value");
+        Check(r.Contains("\n\nTHE SERVER'S WORK\nfast_player_updates ") && r.Contains("\n\nMONITOR AND LOGS\nmonitor.") && !r.Contains("OTHERS"), "in groups, and none was forgotten");
         r = Command(new FakeSender(), "featherlab", "set", "fast_player_updates", "false");
         Check(!LastCommandOk && r.Contains("Required permission: ServerConfigs") && UpdatesOn, "changing one needs the ServerConfigs permission");
         r = Command(admin, "featherlab", "set", "fast_player_updates", "false");
@@ -1519,7 +1520,7 @@ public static partial class Harness
         r = Command(admin, "featherlab", "set", "static_toys_after_seconds", "2");
         Check(LastCommandOk && r.Contains("static_toys_after_seconds: 2 is outside 5 to 3600; using 5."), "a value outside its range is corrected and said so");
         r = Command(admin, "featherlab", "set", "never_hide_items", "Medkit,Coin");
-        Check(LastCommandOk && Command(new FakeSender(), "featherlab", "set").Contains("\n  never_hide_items: Medkit,Coin\n"), "a list");
+        Check(LastCommandOk && Command(new FakeSender(), "featherlab", "set").Contains("\nnever_hide_items ") && System.Text.RegularExpressions.Regex.IsMatch(Command(new FakeSender(), "featherlab", "set"), "\nnever_hide_items +Medkit, Coin"), "a list");
         r = Command(admin, "featherlab", "set", "body_cleanup.max_count", "12");
         Check(LastCommandOk && ((int)GetF(GetF(GetF(T("Core"), "Settings"), "Bodies"), "MaxCount")) == 12, "a setting in a section");
         r = Command(admin, "featherlab", "set", "body_cleanup.enabled", "true");
@@ -1536,11 +1537,11 @@ public static partial class Harness
         r = Command(admin, "featherlab", "set", "fast_player_updates", "true", "rest_idle_effects", "perhaps");
         Check(!LastCommandOk && r == "rest_idle_effects takes true or false, not \"perhaps\". Nothing was changed." && !UpdatesOn, "one of them wrong: none is changed");
         r = Command(admin, "featherlab", "set", "fast_player_updates", "true", "rest_idle_effects");
-        Check(!LastCommandOk && r.StartsWith("Usage: featherlab set <setting> <value>") && !UpdatesOn, "one without a value: none is changed");
+        Check(!LastCommandOk && r.StartsWith("A setting and its value belong together, for example: featherlab set ") && !UpdatesOn, "one without a value: none is changed");
         r = Command(admin, "featherlab", "set", "fast_player_updates", "true", "rest_idle_effects", "true");
         Check(LastCommandOk && UpdatesOn, "and back");
         r = Command(admin, "featherlab", "set", "fast_player_updates");
-        Check(!LastCommandOk && r.StartsWith("Usage: featherlab set <setting> <value>"), "without a value: how to use it");
+        Check(!LastCommandOk && r.StartsWith("A setting and its value belong together, for example: featherlab set "), "without a value: how to use it");
         Plug.LoadConfigs();
         Check((int)GetF(GetF(GetF(T("Core"), "Settings"), "Bodies"), "MaxCount") == 30 && (double)GetF(GetF(T("Core"), "Settings"), "StaticToysAfter") == 10, "a config reload brings config.yml's values back");
     }
@@ -1561,13 +1562,13 @@ public static partial class Harness
         var toy = new AdminToy();
         Run(80);
         Check(toy.IsStatic && toy.FakeBase.enabled && LoggedCount("Static toys stay switched on on the server: AdminToyBase.LateUpdate is not the code") == 1, "static toys: still made static, but not switched off");
-        Check(Status().Contains("Player updates: the game's own (FpcServerPositionDistributor.WriteAll is not the code"), Line(Status(), "Player updates"));
-        Check(LoggedCount("[WARN] [FeatherLab] rest_idle_doors is off until the next restart: BasicDoor.TargetStateChanged is not the code this FeatherLab was written for (") == 1 && Status().Contains("Doors and lockers: animated in every frame (BasicDoor.TargetStateChanged is not the code"),
-              Line(Status(), "Doors and lockers"));
-        Check(LoggedCount("[WARN] [FeatherLab] rest_unseen_players and player_animation_every_frames are off until the next restart: HitboxIdentity.IsEnemy is not the code this FeatherLab was written for (") == 1, Line(Status(), "Players' animation"));
+        Check(Row("Positions").StartsWith("does not work: FpcServerPositionDistributor.WriteAll is not the code"), Row("Positions"));
+        Check(LoggedCount("[WARN] [FeatherLab] rest_idle_doors is off until the next restart: BasicDoor.TargetStateChanged is not the code this FeatherLab was written for (") == 1 && Row("Doors").StartsWith("does not work: BasicDoor.TargetStateChanged is not the code"),
+              Row("Doors"));
+        Check(LoggedCount("[WARN] [FeatherLab] rest_unseen_players and player_animation_every_frames are off until the next restart: HitboxIdentity.IsEnemy is not the code this FeatherLab was written for (") == 1, Row("Animation"));
         Check(LoggedCount("[INFO] [FeatherLab] skip_server_visuals leaves something on: ") == 4 && LoggedCount("skip_server_visuals leaves something on: UnityEngine.Canvas was not found.") == 1 && !Logged("on the server failed"),
               "what the server does for looks: left on, one line for each thing");
-        Check(Status().Contains("  Also off: 0 screens and 0 turning parts on the map, 0 gun skins, 0 screen effects."), Line(Status(), "  Also off"));
+        Check(Also() == "0 screens, 0 turning parts, 0 gun skins, 0 screen effects", Also());
     }
 }
 
@@ -1744,8 +1745,7 @@ public static partial class Harness
         Check(held > 10 && ownPasses == held && UnityEngine.Debug.Lines.Count == held, "an object destroyed behind Mirror's back: in 30 seconds Mirror's own code ran once for each of the " + held + " of 30 players who have it and reported it (" +
               ownPasses + " times, " + UnityEngine.Debug.Lines.Count + " lines), and for nobody else");
         quiet.Objects[7].FakeDestroyed = false;
-        string status = Line(Status(), "Object updates");
-        Check(status == "Object updates: FeatherLab's, 0.0 of 500 objects changed per frame.", status);
+        Check(Row("Objects") == "only the changed ones are gone through: 0.0 of 500 per frame", Row("Objects"));
 
         for (int i = 0; i < 1000; i++) quiet.Spawn(rq);
         foreach (NetworkIdentity id in quiet.Objects) foreach (NetworkConnectionToClient c in quiet.Players) id.FakeAddObserver(c);
@@ -1848,7 +1848,7 @@ public static partial class Harness
         Start(NoCleanup, false);
         Check(ObjectsOn, "a fresh start");
         Reload(c => SetF(c, "FastObjectUpdates", false));
-        Check(!ObjectsOn && PrefixesOn(BroadcastMethod).Count == 0 && Status().Contains("Object updates: the game's own (fast_object_updates is off)."), "turned off by a reload: patch removed");
+        Check(!ObjectsOn && PrefixesOn(BroadcastMethod).Count == 0 && Row("Objects") == "off (fast_object_updates is off)", "turned off by a reload: patch removed");
         Reload(c => { });
         Check(ObjectsOn && PrefixesOn(BroadcastMethod).Count == 1, "and on again");
         Plug.Disable(); Plug = null;

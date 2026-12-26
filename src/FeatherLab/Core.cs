@@ -14,7 +14,13 @@ namespace FeatherLab
     /// <summary>Plugin state and lifecycle. Everything runs on the server's main thread.</summary>
     internal static class Core
     {
-        public static readonly Version PluginVersion = new Version(1, 1, 0);
+        public static readonly Version PluginVersion = new Version(1, 2, 0);
+
+#if SL15
+        public const string BuiltFor = "15.0";
+#else
+        public const string BuiltFor = "14.2";
+#endif
 
         public static Settings Settings = new Settings();
 
@@ -34,8 +40,12 @@ namespace FeatherLab
         public static ServerVisuals Looks;
         public static SceneVisuals Scene;
         public static IdleDoors Doors;
+        public static IdleCameras Cameras;
         public static PlayerAnimation Animation;
         public static WorkerThreads Workers;
+
+        /// <summary>What FeatherLab itself is doing on the main thread right now, or null (for <see cref="FreezeLog"/>).</summary>
+        public static volatile string Own;
 
         // The second look at doors and at SCP-244's fog, right before the animations, and the look at the players after them
         // (FrameClock) are part of the plugin's own cost too.
@@ -69,7 +79,7 @@ namespace FeatherLab
             get { return _transparent == false; }
         }
 
-        /// <summary>Why FeatherLab is not transparent (for the startup line and the status), or null.</summary>
+        /// <summary>Why FeatherLab is not transparent (for "featherlab details"), or null.</summary>
         public static string NotTransparentBecause;
 
         // Applies the gameplay-changing options that are on and decides transparency from what is really in effect: hit
@@ -94,13 +104,15 @@ namespace FeatherLab
         {
             bool reload = Enabled;
             Settings old = Settings;
+            List<string> changes = LiveConfig.Changes(Config, config);
             Config = config;
             Settings = s;
             foreach (string w in s.Warnings) Log.Warn("config.yml: " + w);
             if (!reload) return;
-            Log.Info("Settings now: " + s.Describe() + ".");
+            Log.Info(changes.Count == 0 ? "The settings were read again: nothing has changed." : "Settings: " + string.Join(", ", changes.ToArray()) + ".");
             Safe.Run("data log", () => DataLog.Apply(s.DataLog));
             Safe.Run("data log", () => DataLog.SettingsChanged(s));
+            Safe.Run("freeze log", () => FreezeLog.Apply(s.FreezeLog));
             ApplyUpdates();
             if (_transparent == true && s.WantsCleanupChanges)
             {
@@ -155,14 +167,16 @@ namespace FeatherLab
             Looks = Safe.Get("server visuals", () => new ServerVisuals(), null);
             Scene = Safe.Get("looks on the server", () => new SceneVisuals(), null);
             Doors = Safe.Get("idle doors", () => new IdleDoors(), null);
+            Cameras = Safe.Get("idle cameras", () => new IdleCameras(), null);
             Animation = Safe.Get("player animation", () => new PlayerAnimation(), null);
             Workers = Safe.Get("worker threads", () => new WorkerThreads(), null);
             // The marks first: hit registration needs them.
+            FrameClock.BeforeScripts = BeforeScripts;
             FrameClock.BeforeAnimation = BeforeAnimation;
             FrameClock.AfterBodies = AfterBodies;
             Safe.Run("frame clock", FrameClock.Install);
+            Safe.Run("machine", Machine.Open);
             Decide();
-            bool transparent = _transparent.Value;
             Enabled = true;
             Safe.Run("event RoundStarted", () => ServerEvents.RoundStarted += OnRoundStarted);
             Safe.Run("event RoundRestarted", () => ServerEvents.RoundRestarted += OnRoundRestarted);
@@ -173,14 +187,14 @@ namespace FeatherLab
             Safe.Run("event Joined", () => PlayerEvents.Joined += OnJoined);
             ApplyUpdates();
             Safe.Run("data log", () => DataLog.Apply(Settings.DataLog));
+            Safe.Run("freeze log", () => FreezeLog.Apply(Settings.FreezeLog));
             Safe.Run("frame driver", () =>
             {
                 _host = new GameObject("FeatherLab");
                 UnityEngine.Object.DontDestroyOnLoad(_host);
                 _host.AddComponent<Driver>();
             });
-            Log.Info("FeatherLab " + PluginVersion + " enabled: " + Settings.Describe() + "." +
-                     (transparent ? "" : " FeatherLab does not report itself as transparent: " + NotTransparentBecause + "."));
+            Log.Info("FeatherLab " + PluginVersion + " for SCP:SL " + BuiltFor + " is on. Type \"featherlab\" here or in Remote Admin to see how the server runs.");
             if (_answeredWhileDisabled)
             {
                 if (Settings.WantsCleanupChanges)
@@ -244,6 +258,7 @@ namespace FeatherLab
             if (Looks != null) Safe.Run("server visuals", () => Looks.Restore());
             if (Scene != null) Safe.Run("looks on the server", () => Scene.Restore());
             if (Doors != null) Safe.Run("idle doors", () => Doors.Restore());
+            if (Cameras != null) Safe.Run("idle cameras", () => Cameras.Restore());
             if (Animation != null) Safe.Run("player animation", () => Animation.Restore());
             if (Workers != null) Safe.Run("worker threads", () => Workers.Restore());
             if (Gas != null) Safe.Run("decontamination gas", () => Gas.Restore());
@@ -251,10 +266,13 @@ namespace FeatherLab
             if (Toys != null) Safe.Run("static toys", () => Toys.Restore());
             if (Hiding != null) Safe.Run("item hiding", () => Hiding.Restore());
             Safe.Run("hit registration", () => HitRegistration.Apply(false, 0.2, 0, 0));
+            Safe.Run("freeze log", FreezeLog.Stop);
             Safe.Run("data log", DataLog.Stop);
+            FrameClock.BeforeScripts = null;
             FrameClock.BeforeAnimation = null;
             FrameClock.AfterBodies = null;
             Safe.Run("frame clock", FrameClock.Remove);
+            Machine.Close();
             if (_host != null) Safe.Run("frame driver", () => UnityEngine.Object.Destroy(_host));
             _host = null;
             Enabled = false;
@@ -271,8 +289,34 @@ namespace FeatherLab
             Looks = null;
             Scene = null;
             Doors = null;
+            Cameras = null;
             Animation = null;
             Workers = null;
+        }
+
+        // Whether the look below was taken in this frame: something could have taken FrameClock's marks away.
+        private static bool _asked;
+
+        /// <summary>
+        /// Between the network messages and the scripts' Update: a door that somebody has just opened or locked, or a camera that SCP-079 has
+        /// taken, needs its script in this frame.
+        /// </summary>
+        private static void BeforeScripts()
+        {
+            _asked = true;
+            if (!Enabled) return;
+            long start = Clock.Ticks;
+            OwnWork.Begin(start);
+            Own = "doors and cameras";
+            WakeScripts();
+            Own = null;
+            _lateTicks += OwnWork.Done(OwnWork.Doors) - start;
+        }
+
+        private static void WakeScripts()
+        {
+            if (Doors != null) Doors.WakeScripts(Time.timeAsDouble);
+            if (Cameras != null) Cameras.WakeScripts();
         }
 
         /// <summary>
@@ -284,13 +328,22 @@ namespace FeatherLab
         {
             if (!Enabled) return;
             long start = Clock.Ticks;
+            OwnWork.Begin(start);
+            Own = "doors and effects";
             if (Effects != null) Effects.WakeForFog();
+            OwnWork.Done(OwnWork.Effects);
             if (Doors != null)
             {
-                try { Doors.WakeChanged(Time.timeAsDouble); }
+                try
+                {
+                    // One that was opened while the scripts ran: its own script is asked in the next frame, as always.
+                    Doors.WakeScripts(Time.timeAsDouble);
+                    Doors.WakeChanged(Time.timeAsDouble);
+                }
                 catch (Exception e) { Safe.Report("idle doors", e); }
             }
-            _lateTicks += Clock.Ticks - start;
+            Own = null;
+            _lateTicks += OwnWork.Done(OwnWork.Doors) - start;
         }
 
         /// <summary>After every script and every animation: where the players are and how they stand, for the shots of the next frames.</summary>
@@ -298,8 +351,11 @@ namespace FeatherLab
         {
             if (!Enabled || !HitRegistration.On) return;
             long start = Clock.Ticks;
+            OwnWork.Begin(start);
+            Own = "hit registration";
             HitRegistration.AfterBodies();
-            _lateTicks += Clock.Ticks - start;
+            Own = null;
+            _lateTicks += OwnWork.Done(OwnWork.Hits) - start;
         }
 
         /// <summary>Unity Update of the driver object.</summary>
@@ -312,28 +368,38 @@ namespace FeatherLab
             // (IdleMode: 1% of the normal speed): a body that is falling or a door that is closing then takes minutes.
             double t = Time.timeAsDouble;
             Settings s = Settings;
+            OwnWork.Begin(start);
+            FreezeLog.Beat(start);
+            Own = "its work of every frame";
             try { Drops.Tick(); }
             catch (Exception e) { Safe.Report("ammo drops", e); }
+            OwnWork.Done(OwnWork.Cleanup);
             try { Monitor.OnFrame(start, s); }
             catch (Exception e) { Safe.Report("monitor", e); }
-            try { PlayerUpdates.Tick(now); }
-            catch (Exception e) { Safe.Report("player updates", e); }
-            try { ObjectUpdates.Tick(now); }
-            catch (Exception e) { Safe.Report("object updates", e); }
-            try { HitRegistration.Tick(now); }
-            catch (Exception e) { Safe.Report("hit registration", e); }
-            try { DataLog.Tick(now); }
-            catch (Exception e) { Safe.Report("data log", e); }
             if (now >= _nextRepair)
             {
                 _nextRepair = now + 1;
                 try { FrameClock.Repair(); }
                 catch (Exception e) { Safe.Report("frame clock", e); }
             }
+            OwnWork.Done(OwnWork.Measuring);
+            try { PlayerUpdates.Tick(now); }
+            catch (Exception e) { Safe.Report("player updates", e); }
+            OwnWork.Done(OwnWork.Players);
+            try { ObjectUpdates.Tick(now); }
+            catch (Exception e) { Safe.Report("object updates", e); }
+            OwnWork.Done(OwnWork.Objects);
+            try { HitRegistration.Tick(now); }
+            catch (Exception e) { Safe.Report("hit registration", e); }
+            OwnWork.Done(OwnWork.Hits);
+            try { DataLog.Tick(now); }
+            catch (Exception e) { Safe.Report("data log", e); }
+            OwnWork.Done(OwnWork.Logs);
             if (Effects != null)
             {
                 try { Effects.Tick(s, now); }
                 catch (Exception e) { Safe.Report("idle effects", e); }
+                OwnWork.Done(OwnWork.Effects);
             }
             if (Freeze != null)
             {
@@ -345,6 +411,7 @@ namespace FeatherLab
                 try { Visuals.Tick(s, now); }
                 catch (Exception e) { Safe.Report("body visuals", e); }
             }
+            OwnWork.Done(OwnWork.Bodies);
             if (Looks != null)
             {
                 try { Looks.Tick(s, now); }
@@ -355,6 +422,9 @@ namespace FeatherLab
                 try { Scene.Tick(s, now); }
                 catch (Exception e) { Safe.Report("looks on the server", e); }
             }
+            OwnWork.Done(OwnWork.Looks);
+            if (!_asked) WakeScripts();
+            _asked = false;
             if (Doors != null)
             {
                 try
@@ -366,42 +436,56 @@ namespace FeatherLab
                 }
                 catch (Exception e) { Safe.Report("idle doors", e); }
             }
+            if (Cameras != null)
+            {
+                try { Cameras.Tick(s, now); }
+                catch (Exception e) { Safe.Report("idle cameras", e); }
+            }
+            OwnWork.Done(OwnWork.Doors);
             if (Animation != null)
             {
                 try { Animation.Tick(s, now); }
                 catch (Exception e) { Safe.Report("player animation", e); }
+                OwnWork.Done(OwnWork.Animation);
             }
             if (Workers != null)
             {
                 try { Workers.Tick(s, now); }
                 catch (Exception e) { Safe.Report("worker threads", e); }
+                OwnWork.Done(OwnWork.Threads);
             }
             try { Janitor.Tick(s, GameplayChangesAllowed, Monitor.Behind); }
             catch (Exception e) { Safe.Report("cleanup", e); }
+            OwnWork.Done(OwnWork.Cleanup);
             try { Gas.Tick(s, now); }
             catch (Exception e) { Safe.Report("decontamination gas", e); }
             try { Lights.Tick(s, now); }
             catch (Exception e) { Safe.Report("light toy shadows", e); }
             try { Toys.Tick(s, now); }
             catch (Exception e) { Safe.Report("static toys", e); }
+            OwnWork.Done(OwnWork.Toys);
             if (Hiding != null)
             {
                 try { Hiding.Tick(s, now); }
                 catch (Exception e) { Safe.Report("item hiding", e); }
             }
-            Monitor.AddOwnCost(Clock.Ticks - start + _lateTicks);
+            Own = null;
+            Monitor.AddOwnCost(OwnWork.Done(OwnWork.Items) - start + _lateTicks);
+            OwnWork.Frame();
             _lateTicks = 0;
         }
 
         private static void OnRoundStarted()
         {
             if (!Enabled) return;
+            FreezeLog.Note("the round started");
             Safe.Run("round start", () =>
             {
                 Janitor.Reset();
                 Janitor.ClearRound();
                 Gas.Reset();
                 Monitor.BeginRound(Clock.Now);
+                OwnWork.Reset();
                 HitStats.Reset();
                 DataLog.RoundStarted();
             });
@@ -410,11 +494,13 @@ namespace FeatherLab
         private static void OnRoundRestarted()
         {
             if (!Enabled) return;
+            FreezeLog.Map(false);
+            FreezeLog.Note("the round restarted");
             Safe.Run("round end", () =>
             {
                 double now = Clock.Now;
-                Janitor.FlushLog(now, true);
-                if (Settings.RoundReport && Monitor.RoundActive) Log.Info(Report.Round(now));
+                Janitor.FlushLog(now, true, false);
+                if (Settings.RoundReport && Monitor.RoundActive) Log.Info(Report.Round(now).Text(Look.Plain));
                 if (Monitor.RoundActive) Safe.Run("data log", () => DataLog.RoundEnded(now));
                 Monitor.EndRound();
                 Janitor.Reset();
@@ -427,6 +513,7 @@ namespace FeatherLab
                 if (Visuals != null) Visuals.Clear();
                 // The old map stays for a moment, as the game has it.
                 if (Doors != null) Doors.Restore();
+                if (Cameras != null) Cameras.Restore();
                 if (Animation != null) Animation.ClearRound();
             });
         }
@@ -434,6 +521,8 @@ namespace FeatherLab
         private static void OnWaitingForPlayers()
         {
             if (!Enabled) return;
+            FreezeLog.Map(true);
+            FreezeLog.Note("a new map was ready");
             Safe.Run("waiting for players", () =>
             {
                 Janitor.Reset();

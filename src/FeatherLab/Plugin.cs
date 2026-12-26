@@ -5,9 +5,9 @@ namespace FeatherLab
 {
     /// <summary>
     /// FeatherLab: keeps the server and the players' games light. It does the server's biggest repeated jobs in a faster way
-    /// (player position updates, object updates, status effects that are off), keeps far players, far items and the physics
-    /// of old bodies off players' games, removes items and bodies nobody can reach or is using, merges ammo boxes, makes
-    /// admin toys static while they stand still, checks every shot against what the shooter saw, and reports how the server runs.
+    /// (player position updates, object updates), lets rest what has nothing to do (doors, cameras, effects, players no enemy is near),
+    /// keeps far players, far items and the physics of old bodies off players' games, removes items and bodies nobody can reach or is
+    /// using, makes admin toys static while they stand still, checks every shot against what the shooter saw, and says how the server runs.
     /// </summary>
     public sealed class FeatherLabPlugin : Plugin<PerfConfig>
     {
@@ -32,7 +32,7 @@ namespace FeatherLab
 
         public override string Description
         {
-            get { return "Keeps the server and players' games light: faster player and object updates, far players and items kept off players' games, old bodies frozen and cleaned up, admin toys made static while they stand still, shots checked against what the shooter saw, and server frame times reported."; }
+            get { return "Less work for the server and for players' games, shots that count as the shooter saw them, and a look at how the server runs."; }
         }
 
         public override string Author

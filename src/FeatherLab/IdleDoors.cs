@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using Interactables.Interobjects;
 using Interactables.Interobjects.DoorUtils;
@@ -30,6 +31,12 @@ namespace FeatherLab
     /// <para>
     /// All times here are the game's (Time.timeAsDouble), the ones the animations run on. A server without players idles: its
     /// time runs at 1% of the normal speed, and a door that was about to close when the last player left takes minutes.
+    /// </para>
+    /// <para>
+    /// A door whose animation rests also has a script that asks itself in every frame whether somebody opened, locked or broke the door.
+    /// With rest_idle_scripts that is switched off too, once every one of its answers is no, and FeatherLab asks for all of these doors
+    /// at once instead (<see cref="Sleepers{T,TEntry}"/>): right before the scripts run, so a door that is opened is asked in the
+    /// same frame as ever, and once more before the animations.
     /// </para>
     /// <para>
     /// Only animators whose every trigger is known: doors (15.0: those with an AnimatorDoorDriver), locker chambers and blast
@@ -93,6 +100,16 @@ namespace FeatherLab
             public Behaviour Animator;
             public Source One;
 
+            /// <summary>The doors of its class whose script rests; null: its script is never switched off. And its place there, -1 when it runs.</summary>
+            public Bedroom Room;
+            public int Asleep = -1;
+
+            /// <summary>A script that was needed stays on until then.</summary>
+            public double AwakeUntil;
+
+            /// <summary>Its place in the list of those whose state is looked at, -1 when its script rests.</summary>
+            public int Watched = -1;
+
             /// <summary>Some lockers have one animator for all their chambers. Null for everything else.</summary>
             public List<Source> More;
 
@@ -106,6 +123,9 @@ namespace FeatherLab
         }
 
         private readonly List<Entry> _entries = new List<Entry>();
+
+        /// <summary>All but the ones whose script rests: nothing can move those before their script runs again.</summary>
+        private readonly List<Entry> _watched = new List<Entry>();
         private readonly Dictionary<Behaviour, Entry> _byAnimator = new Dictionary<Behaviour, Entry>(RefEq<Behaviour>.Instance);
         private readonly HashSet<object> _known = new HashSet<object>(RefEq<object>.Instance);
         private readonly Dictionary<string, Kind> _kinds = new Dictionary<string, Kind>();
@@ -126,12 +146,6 @@ namespace FeatherLab
 
         /// <summary>Doors and lockers whose animation is off now.</summary>
         public int Resting { get; private set; }
-
-        /// <summary>Doors and lockers FeatherLab watches.</summary>
-        public int Watched
-        {
-            get { return _entries.Count; }
-        }
 
         public void Tick(Settings s, double now)
         {
@@ -161,6 +175,7 @@ namespace FeatherLab
                         }
                     }
                     Scan(now);
+                    Scripts(s);
                 }
                 if (_on) Look(now);
             }
@@ -176,9 +191,9 @@ namespace FeatherLab
             if (!_on) return;
             try
             {
-                for (int i = 0; i < _entries.Count; i++)
+                for (int i = 0; i < _watched.Count; i++)
                 {
-                    Entry e = _entries[i];
+                    Entry e = _watched[i];
                     int state = StateOf(e);
                     if (state != e.State) Changed(e, state, now);
                 }
@@ -254,6 +269,11 @@ namespace FeatherLab
                     Moved(e, now);
                     if (!_on) return;
                     continue;
+                }
+                if (e.Resting && _scripts && e.Asleep < 0 && e.Room != null && now >= e.AwakeUntil)
+                {
+                    looks++;
+                    FallAsleep(e);
                 }
                 if (e.Resting || e.Never || now < e.NextLook) continue;
                 looks++;
@@ -355,6 +375,225 @@ namespace FeatherLab
             return (_random & 0xFFFF) / 65536.0;
         }
 
+        // ---- the doors' own scripts (rest_idle_scripts) -------------------------------------------------------------------------
+
+        /// <summary>The doors of one class whose script rests.</summary>
+        private abstract class Bedroom
+        {
+            public abstract int Count { get; }
+            public abstract int Next(int from);
+            public abstract Entry Entry(int i);
+            public abstract bool Add(Entry e);
+            public abstract void RemoveAt(int i);
+        }
+
+        private sealed class Bedroom<T> : Bedroom where T : BasicDoor
+        {
+            private readonly Sleepers<T, Entry> _doors;
+
+            public Bedroom(Sleepers<T, Entry>.Question more)
+            {
+                FieldInfo existence = Ask.Field(typeof(DoorVariant), typeof(byte), "_existenceCooldown"), denied = Ask.Field(typeof(DoorVariant), typeof(float), "_remainingDeniedCooldown"),
+                          pending = Ask.Field(typeof(DoorVariant), typeof(bool), "_collidersActivationPending"), refreshing = Ask.Field(typeof(BasicDoor), typeof(bool), "_animationNeedsRefreshing"),
+                          moving = Ask.Field(typeof(BasicDoor), typeof(float), "_remainingAnimCooldown"), target = Ask.Field(typeof(DoorVariant), typeof(bool), "TargetState"), before = Ask.Field(typeof(DoorVariant), typeof(bool), "_prevState"),
+                          locks = Ask.Field(typeof(DoorVariant), typeof(ushort), "ActiveLocks"), lockedBefore = Ask.Field(typeof(DoorVariant), typeof(ushort), "_prevLock");
+                // Everything Update of DoorVariant and BasicDoor asks before it does anything.
+                _doors = new Sleepers<T, Entry>((il, door, awake) =>
+                {
+                    Ask.Differ(il, door, target, before, awake);
+                    Ask.Differ(il, door, locks, lockedBefore, awake);
+                    Ask.Set(il, door, existence, awake);
+                    Ask.Set(il, door, pending, awake);
+                    Ask.Set(il, door, refreshing, awake);
+                    Ask.Running(il, door, denied, awake);
+                    Ask.Running(il, door, moving, awake);
+                    if (more != null) more(il, door, awake);
+                }, (e, i) => e.Asleep = i);
+            }
+
+            public override int Count
+            {
+                get { return _doors.Count; }
+            }
+
+            public override int Next(int from)
+            {
+                return _doors.Next(from);
+            }
+
+            public override Entry Entry(int i)
+            {
+                return _doors.Entry(i);
+            }
+
+            public override bool Add(Entry e)
+            {
+                return _doors.Add((T)e.One.Door, e);
+            }
+
+            public override void RemoveAt(int i)
+            {
+                _doors.RemoveAt(i);
+            }
+        }
+
+        private GameCode.Expected[] _scriptCode;
+        private Bedroom _plain, _pryable, _breakable;
+        private bool _scripts;
+        private string _scriptsWhy;
+        private double _nextScriptCheck;
+
+        /// <summary>Doors whose own script is off now.</summary>
+        public int ScriptsAtRest
+        {
+            get { return _plain == null ? 0 : _plain.Count + _pryable.Count + _breakable.Count; }
+        }
+
+        /// <summary>Once a second: whether the doors' scripts may rest.</summary>
+        private void Scripts(Settings s)
+        {
+            bool may = s.RestIdleScripts && _scriptsWhy == null && FrameClock.Installed;
+            if (may && Clock.Now >= _nextScriptCheck)
+            {
+                _nextScriptCheck = Clock.Now + 10;
+                try
+                {
+                    may = CheckScripts();
+                }
+                catch (Exception e)
+                {
+                    may = false;
+                    _scriptsWhy = Patches.Message(e);
+                    Log.Warn("rest_idle_scripts leaves the doors' scripts on until the next restart: " + _scriptsWhy + ".");
+                }
+            }
+            if (_scripts && !may) WakeAllScripts();
+            _scripts = may;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private bool CheckScripts()
+        {
+            if (_scriptCode == null)
+            {
+                var code = new[]
+                {
+                    new GameCode.Expected(typeof(BasicDoor), "Update", "3d86018290db9b93"),
+#if SL15
+                    new GameCode.Expected(typeof(DoorVariant), "Update", "92e49d4f283df188"),
+                    new GameCode.Expected(typeof(BreakableDoor), "Update", "36caa8154726394a"),
+                    new GameCode.Expected(typeof(PryableDoor), "Update", "9e568598953f0d67"),
+#else
+                    new GameCode.Expected(typeof(DoorVariant), "Update", "6f2ecec4dfd77187"),
+                    new GameCode.Expected(typeof(BreakableDoor), "Update", "513ce36d3fc76bf6"),
+                    new GameCode.Expected(typeof(PryableDoor), "Update", "28ff18f121fa6142"),
+#endif
+                };
+                string wrong = GameCode.Verify(code);
+                if (wrong != null) throw new InvalidOperationException(wrong);
+                FieldInfo pried = Ask.Field(typeof(PryableDoor), typeof(bool), "_isBeingPried", "<IsBeingPried>k__BackingField"), prying = Ask.Field(typeof(PryableDoor), typeof(float), "_remainingPryCooldown"),
+                          destroyed = Ask.Field(typeof(BreakableDoor), typeof(bool), "_destroyed"), wasDestroyed = Ask.Field(typeof(BreakableDoor), typeof(bool), "_prevDestroyed");
+                _pryable = new Bedroom<PryableDoor>((il, door, awake) =>
+                {
+                    Ask.Set(il, door, pried, awake);
+                    Ask.Running(il, door, prying, awake);
+                });
+                _breakable = new Bedroom<BreakableDoor>((il, door, awake) => Ask.Differ(il, door, destroyed, wasDestroyed, awake));
+                _plain = new Bedroom<BasicDoor>(null);
+                _scriptCode = code;
+                foreach (Entry e in _entries) e.Room = RoomOf(e.One.Door);
+            }
+            GameCode.FindHarmony();
+            foreach (GameCode.Expected e in _scriptCode)
+            {
+                string owner = GameCode.PatchedBy(e.Found);
+                if (owner != null) throw new InvalidOperationException("another plugin (" + owner + ") changes " + e.Name);
+            }
+            return true;
+        }
+
+        /// <summary>Only the classes whose whole Update is known: not a door of another plugin, nor one of the game's that does more (a checkpoint, SCP-173's gate).</summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private Bedroom RoomOf(DoorVariant door)
+        {
+            if ((object)door == null || _plain == null) return null;
+            Type type = door.GetType();
+            if (type == typeof(BasicDoor) || type == typeof(ElevatorDoor) || type == typeof(BasicNonInteractableDoor)) return _plain;
+            return type == typeof(PryableDoor) ? _pryable : type == typeof(BreakableDoor) ? _breakable : null;
+        }
+
+        private void FallAsleep(Entry e)
+        {
+            DoorVariant door = e.One.Door;
+            if (!door || !door.isActiveAndEnabled || !e.Room.Add(e)) return;
+            // LabAPI remembers a door as an object of its own when it is asked for it the first time, but only one whose script is on.
+            Safe.Run("LabAPI's doors", () => Remember(door));
+            door.enabled = false;
+            Unwatch(e);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void Remember(DoorVariant door)
+        {
+            LabApi.Features.Wrappers.Door.Get(door);
+        }
+
+        /// <summary>Right before the scripts run, and once more before the animations: every door that has something to do gets its script back.</summary>
+        public void WakeScripts(double now)
+        {
+            if (!_on || _plain == null) return;
+            try
+            {
+                WakeScripts(_plain, now);
+                WakeScripts(_pryable, now);
+                WakeScripts(_breakable, now);
+            }
+            catch (Exception e)
+            {
+                Stumble(e, now);
+            }
+        }
+
+        private void WakeScripts(Bedroom room, double now)
+        {
+            for (int i = room.Next(0); i < room.Count; i = room.Next(i))
+            {
+                Entry e = room.Entry(i);
+                e.AwakeUntil = now + 1;
+                WakeScript(e);
+            }
+        }
+
+        private void WakeScript(Entry e)
+        {
+            e.Room.RemoveAt(e.Asleep);
+            Watch(e);
+            if (e.One.Door) e.One.Door.enabled = true;
+        }
+
+        private void WakeAllScripts()
+        {
+            foreach (Entry e in _entries)
+                if (e.Asleep >= 0) WakeScript(e);
+        }
+
+        private void Watch(Entry e)
+        {
+            e.Watched = _watched.Count;
+            _watched.Add(e);
+        }
+
+        private void Unwatch(Entry e)
+        {
+            if (e.Watched < 0) return;
+            int last = _watched.Count - 1;
+            Entry moved = _watched[last];
+            _watched[e.Watched] = moved;
+            moved.Watched = e.Watched;
+            _watched.RemoveAt(last);
+            e.Watched = -1;
+        }
+
         // ---- finding the doors and lockers ------------------------------------------------------------------------------------
 
         [MethodImpl(MethodImplOptions.NoInlining)]
@@ -454,8 +693,10 @@ namespace FeatherLab
             if (!_kinds.TryGetValue(name, out kind)) _kinds[name] = kind = new Kind();
             e = new Entry { Animator = animator, One = source, Kind = kind, Changed = now, NextLook = now + Settle + 2 * Random() };
             e.State = StateOf(e);
+            e.Room = RoomOf(source.Door);
             _entries.Add(e);
             _byAnimator[animator] = e;
+            Watch(e);
         }
 
         /// <summary>"Frame (3)" and "Frame" are the same kind of thing.</summary>
@@ -469,6 +710,8 @@ namespace FeatherLab
         private void RemoveAt(int i)
         {
             Entry e = _entries[i];
+            if (e.Asleep >= 0) e.Room.RemoveAt(e.Asleep);
+            else Unwatch(e);
             if (e.Resting) Resting--;
             _byAnimator.Remove(e.Animator);
             Forget(ref e.One);
@@ -491,9 +734,11 @@ namespace FeatherLab
         public void Restore()
         {
             _on = false;
+            WakeAllScripts();
             foreach (Entry e in _entries)
                 if (e.Resting && e.Animator) e.Animator.enabled = true;
             _entries.Clear();
+            _watched.Clear();
             _byAnimator.Clear();
             _known.Clear();
             _cursor = 0;
@@ -535,11 +780,17 @@ namespace FeatherLab
             }
         }
 
-        public string Describe(Settings s)
+        public Part Tell(Settings s)
         {
-            if (_broken) return "animated in every frame (" + _why + ")";
-            if (!s.RestIdleDoors) return "animated in every frame (rest_idle_doors is off)";
-            return Resting.ToString(Fmt.C) + " of " + _entries.Count.ToString(Fmt.C) + " rest until they move";
+            if (_broken) return Part.Broken(_why);
+            if (!s.RestIdleDoors) return Part.Off("rest_idle_doors is off");
+            int asleep = ScriptsAtRest;
+            return Part.Works(Resting.ToString("N0", Fmt.C) + " of " + _entries.Count.ToString("N0", Fmt.C) + " doors and lockers until they move" + (asleep > 0 ? "; " + asleep.ToString("N0", Fmt.C) + " scripts too" : _scriptsWhy != null && s.RestIdleScripts ? "; the doors' scripts stay on (" + _scriptsWhy + ")" : ""));
+        }
+
+        public int Count
+        {
+            get { return _entries.Count; }
         }
     }
 }

@@ -37,6 +37,9 @@ namespace FeatherLab
         /// <summary>Doors and lockers that stand still are not animated (see IdleDoors).</summary>
         public bool RestIdleDoors = true;
 
+        /// <summary>Scripts of doors and cameras that have nothing to do are switched off (see Sleepers).</summary>
+        public bool RestIdleScripts = true;
+
         /// <summary>Humans no enemy is near are not animated (see PlayerAnimation).</summary>
         public bool RestUnseenPlayers = true;
 
@@ -70,6 +73,9 @@ namespace FeatherLab
         /// <summary>FeatherLab writes a file about how the server runs (see DataLog).</summary>
         public bool DataLog = true;
 
+        /// <summary>FeatherLab writes down why the server stands still, if it ever does (see FreezeLog).</summary>
+        public bool FreezeLog = true;
+
         /// <summary>Hide items beyond the fog from players with a body (see ItemHiding).</summary>
         public bool HideItems = true;
 
@@ -87,6 +93,12 @@ namespace FeatherLab
         public bool WantsCleanupChanges
         {
             get { return !DryRun && (Bodies.Enabled || Items.Active); }
+        }
+
+        /// <summary>Whether any kind of cleanup is on.</summary>
+        public bool CleansAnything
+        {
+            get { return SealedZones || FallenItems || Bodies.Enabled || Items.Active; }
         }
 
         public static Settings From(PerfConfig c)
@@ -110,6 +122,7 @@ namespace FeatherLab
             s.FastObjects = c.FastObjectUpdates;
             s.RestIdleEffects = c.RestIdleEffects;
             s.RestIdleDoors = c.RestIdleDoors;
+            s.RestIdleScripts = c.RestIdleScripts;
             s.RestUnseenPlayers = c.RestUnseenPlayers;
             s.PlayerAnimationEvery = Clamp(c.PlayerAnimationEveryFrames, 1, 4, "player_animation_every_frames", s);
             s.FreezeBodiesAfter = c.FreezeBodiesAfterSeconds <= 0 ? 0 : Clamp(c.FreezeBodiesAfterSeconds, 5, 3600, "freeze_bodies_after_seconds", s);
@@ -124,6 +137,7 @@ namespace FeatherLab
             if (s.LateShots <= Hits.HitRegistration.GameLateShots) s.LateShots = 0;
             s.Margin = ClampF(h.MarginCm, 0, 5, 1, "hit_registration.margin_cm", s) / 100f;
             s.DataLog = c.DataLog;
+            s.FreezeLog = c.FreezeLog;
             s.HideItems = c.HideItemsBeyondFog;
             try
             {
@@ -275,6 +289,7 @@ namespace FeatherLab
                 "object updates " + (FastObjects ? "fast" : "the game's own"),
                 "idle effects " + (RestIdleEffects ? "at rest" : "left on"),
                 "idle doors " + (RestIdleDoors ? "at rest" : "animated"),
+                "idle scripts " + (RestIdleScripts ? "at rest" : "left on"),
                 "players no enemy is near " + (RestUnseenPlayers ? "at rest" : "animated"),
 #if SL15
                 PlayerAnimationEvery <= 1 ? "players animated in every frame" : "players animated in every " + PlayerAnimation.Nth(PlayerAnimationEvery) + " frame",
@@ -297,10 +312,16 @@ namespace FeatherLab
                     ? "hit registration on (behind cover up to " + Fmt.F(1000 * Cover, "0") + " ms, late shots " + (LateShots > 0 ? "up to " + Fmt.F(1000 * LateShots, "0") + " ms" : "as the game") + ", margin " + Fmt.F(100 * Margin, "0.#") + " cm)"
                     : "hit registration the game's own",
                 "data log " + (DataLog ? "on" : "off"),
+                "freeze log " + (FreezeLog ? "on" : "off"),
             };
             if (DryRun) parts.Add("DRY RUN (nothing is removed)");
             return string.Join(", ", parts.ToArray());
         }
+    }
+
+    internal static class Rules
+    {
+        public const string HeldBack = "off until the next restart, because body and item cleanup were off when the server started";
     }
 
     internal sealed class BodyRule
@@ -314,6 +335,14 @@ namespace FeatherLab
         public float KeepDistance = 20;
         public bool KeepInSight = true;
         public readonly HashSet<PlayerRoles.RoleTypeId> KeepRoles = new HashSet<PlayerRoles.RoleTypeId>();
+
+        /// <param name="allowed">Gameplay may be changed (<see cref="Core.GameplayChangesAllowed"/>).</param>
+        public Part Tell(bool allowed)
+        {
+            if (!Enabled) return Part.Off("body_cleanup is off");
+            if (!allowed) return new Part { State = Part.Kind.Off, Text = Rules.HeldBack };
+            return Part.Works("after " + Fmt.Duration(MinAge) + (EatenMinAge < MinAge ? " (eaten ones after " + Fmt.Duration(EatenMinAge) + ")" : "") + (MaxCount > 0 ? ", above " + MaxCount.ToString(Fmt.C) + " the oldest first" : ""));
+        }
 
         public string Describe()
         {
@@ -343,6 +372,19 @@ namespace FeatherLab
         public bool Active
         {
             get { return Enabled && (Categories.Count > 0 || MergeDistance > 0); }
+        }
+
+        /// <param name="allowed">Gameplay may be changed (<see cref="Core.GameplayChangesAllowed"/>).</param>
+        public Part Tell(bool allowed)
+        {
+            if (!Enabled) return Part.Off("item_cleanup is off");
+            if (!Active) return Part.Off("item_cleanup has no categories and merges no ammo");
+            if (!allowed) return new Part { State = Part.Kind.Off, Text = Rules.HeldBack };
+            string text = CategoryNames.Count == 0
+                ? "never removed"
+                : (OnlyDropped ? "dropped ones " : "") + "after " + Fmt.Duration(MinAge) + (MaxCount > 0 ? ", above " + MaxCount.ToString(Fmt.C) + " the oldest first" : "");
+            if (MergeDistance > 0) text += "\nammo boxes within " + Fmt.F(MergeDistance, "0.##") + " m of each other are merged";
+            return Part.Works(text);
         }
 
         public string Describe()

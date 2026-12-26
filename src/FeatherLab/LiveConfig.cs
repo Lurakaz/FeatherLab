@@ -35,26 +35,74 @@ namespace FeatherLab
             return copy;
         }
 
-        /// <summary>Every setting with its current value, one per line.</summary>
-        public static string List(PerfConfig current)
+        /// <summary>How "featherlab set" puts the settings together, as docs/SETTINGS.md does; "x" is also every setting of a section x.</summary>
+        private static readonly string[][] Groups =
         {
-            var sb = new StringBuilder();
-            Append(sb, current ?? new PerfConfig(), "");
-            return sb.ToString().TrimEnd('\n');
+            new[] { "The server's work", "fast_player_updates", "fast_object_updates", "rest_idle_effects", "rest_idle_doors", "rest_idle_scripts", "rest_unseen_players", "player_animation_every_frames", "skip_server_visuals", "job_worker_threads" },
+            new[] { "Players' games", "hide_far_players", "far_player_distance", "hide_far_players_from_radio_users", "hide_items_beyond_fog", "never_hide_items", "freeze_bodies_after_seconds", "static_toys_after_seconds", "keep_light_toy_shadows", "decontamination_gas_off_after_seconds" },
+            new[] { "Cleanup", "clean_sealed_zones", "clean_fallen_items", "scan_interval_seconds", "log_cleanup", "dry_run", "body_cleanup", "item_cleanup" },
+            new[] { "Hit registration", "hit_registration" },
+            new[] { "Monitor and logs", "monitor", "data_log", "freeze_log" },
+        };
+
+        /// <summary>Every setting with its current value, one per line, and what it is without a config.yml where that is something else.</summary>
+        public static void Rows(Page page, PerfConfig current)
+        {
+            List<KeyValuePair<string, string>> left = Values(current);
+            var normal = new Dictionary<string, string>();
+            foreach (KeyValuePair<string, string> v in Values(new PerfConfig())) normal[v.Key] = v.Value;
+            int widest = 0;
+            foreach (KeyValuePair<string, string> v in left) widest = Math.Max(widest, v.Key.Length);
+            foreach (string[] group in Groups)
+            {
+                page.Heading(group[0]);
+                for (int i = 1; i < group.Length; i++)
+                    for (int k = 0; k < left.Count; k++)
+                    {
+                        if (left[k].Key != group[i] && !left[k].Key.StartsWith(group[i] + ".", StringComparison.Ordinal)) continue;
+                        Row(page, left[k], normal, widest);
+                        left.RemoveAt(k--);
+                    }
+            }
+            if (left.Count > 0) page.Heading("Others");
+            foreach (KeyValuePair<string, string> v in left) Row(page, v, normal, widest);
         }
 
-        private static void Append(StringBuilder sb, object config, string prefix)
+        private static void Row(Page page, KeyValuePair<string, string> setting, Dictionary<string, string> normal, int widest)
+        {
+            string value = setting.Value.Replace(",", ", "), usual;
+            bool other = normal.TryGetValue(setting.Key, out usual) && usual != setting.Value;
+            // A list of twenty items is a paragraph of its own: under its name.
+            string text = value.Length + widest + 2 <= Page.Width ? setting.Key.PadRight(widest + 2) + value : setting.Key + "\n    " + Page.Wrap(value, Page.Width - 4, Page.Width - 4, 4);
+            page.Raw(text + (other && usual.Length < 20 ? "   (normally " + usual + ")" : ""), other ? Tone.Good : Tone.Normal);
+        }
+
+        /// <summary>What is different in b: "fast_player_updates is now false".</summary>
+        public static List<string> Changes(PerfConfig a, PerfConfig b)
+        {
+            var changes = new List<string>();
+            List<KeyValuePair<string, string>> before = Values(a), after = Values(b);
+            for (int i = 0; i < after.Count; i++)
+                if (i >= before.Count || before[i].Key != after[i].Key || before[i].Value != after[i].Value) changes.Add(after[i].Key + " is now " + after[i].Value);
+            return changes;
+        }
+
+        private static List<KeyValuePair<string, string>> Values(PerfConfig config)
+        {
+            var values = new List<KeyValuePair<string, string>>();
+            Collect(values, config ?? new PerfConfig(), "");
+            return values;
+        }
+
+        private static void Collect(List<KeyValuePair<string, string>> values, object config, string prefix)
         {
             foreach (PropertyInfo p in Settings(config.GetType()))
             {
                 object v = p.GetValue(config, null);
                 string key = prefix + Key(p.Name);
-                if (IsSection(p.PropertyType))
-                {
-                    if (v != null) Append(sb, v, key + ".");
-                    continue;
-                }
-                sb.Append("  ").Append(key).Append(": ").Append(Show(v)).Append('\n');
+                if (!IsSection(p.PropertyType)) values.Add(new KeyValuePair<string, string>(key, Show(v)));
+                // An empty section in config.yml is one with the normal values.
+                else Collect(values, v ?? Activator.CreateInstance(p.PropertyType), key + ".");
             }
         }
 

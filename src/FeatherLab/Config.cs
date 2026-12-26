@@ -30,6 +30,9 @@ namespace FeatherLab
         [Description("Stop animating the doors and lockers that stand still, on the server, until the moment they are opened, closed or pried. The server otherwise works out the pose of every door and locker of the map (about 400) in every frame, with or without players. A resting door stays exactly as it stands. No effect on gameplay.")]
         public bool RestIdleDoors { get; set; } = true;
 
+        [Description("Switch the scripts of doors at rest and of SCP-079's cameras off until they have something to do. Each of them (about 500) otherwise asks itself in every frame whether it was opened, locked or taken; FeatherLab asks for all of them at once, right before the scripts run. No effect on gameplay.")]
+        public bool RestIdleScripts { get; set; } = true;
+
         [Description("Pause the server's own animation of a human while nobody who could hurt them is near: within 44 meters in the facility, on the surface within 122 meters (SCP:SL 14.2: 86). Nobody sees that animation; it only puts the hit boxes in place, and it is the most expensive thing a server does per player. It goes on as soon as an enemy comes near (looked at ten times a second), caught up with what was missed. SCP-939 counts from 75 meters, because it hears footsteps. With friendly fire everybody counts as an enemy. Only on dedicated servers. No effect on gameplay.")]
         public bool RestUnseenPlayers { get; set; } = true;
 
@@ -57,7 +60,7 @@ namespace FeatherLab
         [Description("Remove items that fell out of the map and are still falling, far below every room. No effect on gameplay.")]
         public bool CleanFallenItems { get; set; } = true;
 
-        [Description("Write a line to the server console when objects are removed or merged (at most one line a minute).")]
+        [Description("Write a line to the server console when objects are removed or merged (at most one line every five minutes; featherlab sweep gets an answer in any case).")]
         public bool LogCleanup { get; set; } = true;
 
         [Description("CHANGES GAMEPLAY. Removes bodies that nobody is using: old ones, and the oldest ones above a limit. A body is never removed while it is younger than 60 seconds, while a living player is near it or can see it (keep_distance, keep_in_sight), while SCP-3114 is disguised as it, or, for a flamingo's body, while a flamingo is alive. While this is on, FeatherLab does not report itself as transparent. If it was off when the server started, turning it on takes effect after a restart.")]
@@ -89,6 +92,9 @@ namespace FeatherLab
 
         [Description("Write a small file about how the server runs (LabAPI/configs/<port>/FeatherLab/logs): a line a minute, slow frames and what happened in them, errors, and what became of the players' shots. When something is wrong, it can be sent in together with the server's own log. It has no names, SteamIDs or IP addresses in it. At most 1 MB per file, and only the newest 15 files stay. Another thread writes it, so the server never waits for the disk.")]
         public bool DataLog { get; set; } = true;
+
+        [Description("If the server ever stands still, write down why, as far as that can be known. When the server's main thread hangs, nothing on it runs any more, and LocalAdmin restarts it after about 40 seconds without a word about the reason. A thread of FeatherLab's own notices after 10 seconds and writes into the server console and the data log which part of the frame the server hangs in, whether its main thread works or waits, what happened last, and after 20 seconds the code it hangs in. No names, SteamIDs or IP addresses. It costs nothing while the server runs.")]
+        public bool FreezeLog { get; set; } = true;
     }
 
     public sealed class HitRegistrationConfig

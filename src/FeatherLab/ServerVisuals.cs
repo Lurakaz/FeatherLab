@@ -263,12 +263,12 @@ namespace FeatherLab
             Bones = 0;
         }
 
-        public string Describe(Settings s)
+        public Part Tell(Settings s)
         {
-            if (!s.SkipServerVisuals) return "left on (skip_server_visuals is off)";
-            if (_dedicated == false) return "left on (this is not a dedicated server)";
-            if (_broken) return "left on (see the warning in the console)";
-            return Bones.ToString(Fmt.C) + " bones of " + Fmt.Count(_models.Count, "player model", "player models") + " no longer copied for looks";
+            if (!s.SkipServerVisuals) return Part.Off("skip_server_visuals is off");
+            if (_dedicated == false) return Part.Off("this is not a dedicated server");
+            if (_broken) return Part.Broken("see the warning in the console");
+            return Part.Works(Fmt.Count(Bones, "copied bone", "copied bones") + " of " + Fmt.Count(_models.Count, "player model", "player models"));
         }
     }
 }

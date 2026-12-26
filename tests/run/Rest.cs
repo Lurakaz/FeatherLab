@@ -15,6 +15,8 @@ using MapGeneration;
 using MapGeneration.Distributors;
 using PlayerRoles;
 using PlayerRoles.FirstPersonControl;
+using PlayerRoles.PlayableScps.Scp079;
+using PlayerRoles.PlayableScps.Scp079.Cameras;
 using PlayerRoles.FirstPersonControl.Thirdperson;
 using PlayerRoles.FirstPersonControl.Thirdperson.Subcontrollers;
 #if SL15
@@ -122,7 +124,15 @@ public static partial class Harness
         public Mover Watched, Plain;
         public Action<bool> Set;
         public bool Open;
-        public Action Special;
+        public Action Special, Deny;
+        public Action<ushort> Lock;
+        public BasicDoor Script;
+
+        /// <summary>The same change for one of the two only: true is the one on the map.</summary>
+        public Action<bool, bool> SetOne;
+        public Action<bool, List<Action>> SpecialOne;
+        public Action<bool, ushort> LockOne;
+        public Action<bool> DenyOne;
         public Func<string> Different = () => null;
     }
 
@@ -148,22 +158,22 @@ public static partial class Harness
     {
         var t = new Twin { Name = typeof(T).Name, Watched = new Mover(parts, takes), Plain = new Mover(parts, takes) };
         T a = MakeDoor<T>(t.Watched, true), b = MakeDoor<T>(t.Plain, false);
-        t.Set = open => a.TargetState = b.TargetState = open;
-        t.Different = () => a.GetExactState() != b.GetExactState() || a.FakeWaits != b.FakeWaits ? "its state is " + a.GetExactState() + ", not " + b.GetExactState() : null;
+        t.SetOne = (onMap, open) => (onMap ? a : b).TargetState = open;
+        t.Set = open => { t.SetOne(true, open); t.SetOne(false, open); };
+        t.Different = () => a.GetExactState() != b.GetExactState() || a.FakeWaits != b.FakeWaits ? "its state is " + a.GetExactState() + ", not " + b.GetExactState()
+                          : a.FakeState != b.FakeState ? "its script has " + a.FakeState + ", not " + b.FakeState : null;
+        t.LockOne = (onMap, locks) => (onMap ? a : b).ActiveLocks = locks;
+        t.Lock = locks => { t.LockOne(true, locks); t.LockOne(false, locks); };
+        t.DenyOne = onMap => (onMap ? a : b).FakeDeny();
+        t.Deny = () => { t.DenyOne(true); t.DenyOne(false); };
+        t.Script = a;
         var pa = a as PryableDoor;
         var pb = b as PryableDoor;
-        if (pa != null)
-            t.Special = () =>
-            {
-                if (pa.IsBeingPried) return;
-                pa.FakePry();
-                pb.FakePry();
-                Rpcs.Add(pa.FakePryRpc);
-                Rpcs.Add(pb.FakePryRpc);
-            };
+        if (pa != null) t.SpecialOne = (onMap, rpcs) => { PryableDoor p = onMap ? pa : pb; if (p.IsBeingPried) return; p.FakePry(); rpcs.Add(p.FakePryRpc); };
         var ba = a as BreakableDoor;
         var bb = b as BreakableDoor;
-        if (ba != null) t.Special = () => { ba.IsDestroyed = !ba.IsDestroyed; bb.IsDestroyed = ba.IsDestroyed; };
+        if (ba != null) t.SpecialOne = (onMap, rpcs) => { BreakableDoor d = onMap ? ba : bb; d.IsDestroyed = !d.IsDestroyed; };
+        if (t.SpecialOne != null) t.Special = () => { t.SpecialOne(true, Rpcs); t.SpecialOne(false, Rpcs); };
         return t;
     }
 
@@ -206,7 +216,7 @@ public static partial class Harness
         var twins = new List<Twin>();
         TestDoors.Clear();
         Rpcs.Clear();
-        for (int i = 0; i < doors; i++) twins.Add(Door<BasicDoor>(0.8 + i % 5 * 0.1));
+        for (int i = 0; i < doors; i++) twins.Add(i % 8 == 7 ? Door<ElevatorDoor>(1) : i % 8 == 6 ? Door<BasicNonInteractableDoor>(1) : Door<BasicDoor>(0.8 + i % 5 * 0.1));
         for (int i = 0; i < gates; i++) twins.Add(Door<PryableDoor>(3));
         for (int i = 0; i < breakable; i++) twins.Add(Door<BreakableDoor>(1));
         for (int i = 0; i < lockers; i++) twins.AddRange(LockerTwins(4, i % 4 == 3));
@@ -238,7 +248,8 @@ public static partial class Harness
 
     static object Doors { get { return GetF(T("Core"), "Doors"); } }
     static int DoorsAtRest { get { return (int)GetF(Doors, "Resting"); } }
-    static int DoorsWatched { get { return (int)GetF(Doors, "Watched"); } }
+    static int DoorsWatched { get { return (int)GetF(Doors, "Count"); } }
+    static int ScriptsAtRest { get { return (int)GetF(Doors, "ScriptsAtRest"); } }
 
     static void IdleDoorsTest()
     {
@@ -265,7 +276,10 @@ public static partial class Harness
         int[] before = twins.Select(t => t.Watched.Animator.FakeUpdates).ToArray();
         Run(5);
         Check(twins.Select(t => t.Watched.Animator.FakeUpdates).SequenceEqual(before), "a door at rest costs nothing: its animation is not worked out any more");
-        Check(Status().Contains("Doors and lockers: " + watched + " of " + watched + " rest until they move."), Line(Status(), "Doors and lockers"));
+        Check(Row("Doors") == watched + " of " + watched + " doors and lockers until they move; 36 scripts too", Row("Doors"));
+        int[] asked = TestDoors.Select(d => d.FakeUpdates).ToArray();
+        Run(1);
+        Check(ScriptsAtRest == 36 && TestDoors.Where((d, i) => d.FakeUpdates == asked[i]).Count() == 36, "nor does the script of a door at rest run any more");
 
         twins[0].Set(true);
         bool inUpdate = false;
@@ -321,7 +335,7 @@ public static partial class Harness
         Check(LoggedCount("[WARN] [FeatherLab] rest_idle_doors is off until the next restart: a door did not move after its animation had been resting. Every door is animated in every frame again, as without FeatherLab.") == 1, "then everything is given back for good, with one warning");
         Check(twins.All(t => t.Watched.Animator.enabled), "every animator is on");
         Run(30);
-        Check(twins.All(t => t.Watched.Animator.enabled) && Status().Contains("Doors and lockers: animated in every frame (a door did not move after its animation had been resting)."), Line(Status(), "Doors and lockers"));
+        Check(twins.All(t => t.Watched.Animator.enabled) && Row("Doors") == "does not work: a door did not move after its animation had been resting", Row("Doors"));
 
         Start(NoCleanup);
         twins = Map(0, 0, 0, 3);
@@ -366,7 +380,7 @@ public static partial class Harness
         Reload(c => { NoCleanup(c); SetF(c, "RestIdleDoors", false); });
         Frame(1.0 / 60);
         Check(twins.Where(t => t != twins[1]).All(t => t.Watched.Animator.enabled) && !twins[1].Watched.Animator.enabled && DoorsWatched == 0, "turned off by a reload: everything FeatherLab switched off is on again");
-        Check(Status().Contains("Doors and lockers: animated in every frame (rest_idle_doors is off)."), "the status says so");
+        Check(Row("Doors") == "off (rest_idle_doors is off)", "the status says so");
         Reload(NoCleanup);
         Run(20);
         Check(DoorsAtRest > 0, "on again");
@@ -409,7 +423,7 @@ public static partial class Harness
         Transform.Throw = null;
         Check(before1 == 7 && found >= 0 && twins.All(t => t.Watched.Animator.enabled), "something throws once: every door is animated again at once");
         Run(35);
-        Check(DoorsAtRest == 7 && Status().Contains("7 of 7 rest until they move"), "and FeatherLab tries again ten seconds later: they rest");
+        Check(DoorsAtRest == 7 && Row("Doors").StartsWith("7 of 7 doors"), "and FeatherLab tries again ten seconds later: they rest");
         twins[0].Set(false);
         Run(2);
         Transform.Throw = new InvalidOperationException("fake transform failure");
@@ -468,29 +482,57 @@ public static partial class Harness
         int watched = twins.Select(t => t.Watched).Distinct().Count();
         RunDoors(allAfter);
         var r = new System.Random(seed);
+        var owed = new List<Action>();
+        int when = -1;
         Action change = () =>
         {
             Twin t = twins[r.Next(twins.Count)];
-            if (t.Special != null && r.Next(3) == 0) { t.Special(); return; }
+            int what = r.Next(6);
+            // Another script opens it while the scripts run, and its own script rests: that one takes notice in the next frame, as it does in the
+            // game when it had its turn before the other one. (Which of them comes first is up to Unity.)
+            bool late = when == 0 && t.Script != null && !t.Script.enabled;
+            if (what >= 4 && t.Lock != null)
+            {
+                // An admin locks it, or somebody without a keycard tries.
+                ushort locks = (ushort)r.Next(3);
+                Action<bool> one = onMap => { if (what == 4) t.LockOne(onMap, locks); else t.DenyOne(onMap); };
+                one(true);
+                if (late) owed.Add(() => one(false));
+                else one(false);
+                return;
+            }
+            if (t.Special != null && what < 2)
+            {
+                if (!late) { t.Special(); return; }
+                var rpcs = new List<Action>();
+                t.SpecialOne(true, rpcs);
+                owed.Add(() => { t.SpecialOne(false, rpcs); Rpcs.AddRange(rpcs); });
+                return;
+            }
             t.Open = !t.Open;
-            t.Set(t.Open);
+            bool open = t.Open;
+            if (!late) { t.Set(open); return; }
+            t.SetOne(true, open);
+            owed.Add(() => t.SetOne(false, open));
         };
         Action early = GameUpdate, after = GameUpdateAfter;
-        int when = -1;
         GameUpdate = () => { if (when == 0) change(); early(); };
-        GameUpdateAfter = () => { after(); if (when == 1) change(); };
+        GameUpdateAfter = () => { after(); foreach (Action a in owed) a(); owed.Clear(); if (when == 1) change(); };
         GameLate = () => { if (when == 2) change(); };
         string wrong = null;
-        int changes = 0, atRest = 0, frames = 0;
+        int changes = 0, atRest = 0, frames = 0, asleep = 0;
         for (int f = 0; f < 60 * 240 && wrong == null; f++)
         {
             // Quiet and busy minutes.
             bool busy = f / (60 * 40) % 2 == 1;
-            when = r.Next(busy ? 20 : 400) == 0 ? r.Next(3) : -1;
+            when = r.Next(busy ? 20 : 400) == 0 ? r.Next(5) : -1;
             if (when >= 0) changes++;
+            // What players do comes in before the scripts run.
+            if (when >= 3) change();
             Frame(r.Next(50) == 0 ? 0.1 : r.Next(2) == 0 ? 1.0 / 60 : 1.0 / 57);
             frames++;
             atRest += DoorsAtRest;
+            asleep += ScriptsAtRest;
             foreach (Twin t in twins)
             {
                 string how = t.Watched.SameAs(t.Plain) ? t.Different() : "it is at " + t.Watched.At + ", not " + t.Plain.At;
@@ -498,7 +540,167 @@ public static partial class Harness
             }
         }
         Check(wrong == null && changes > 300, wrong ?? "a random round of 4 minutes (" + changes + " times something was opened, closed, pried or destroyed, at any point of a frame): every door in the same place as without FeatherLab in all " + frames + " frames");
-        Check(atRest / (double)frames > watched * 0.3 && NoWarnings() && SafeCount() == 0, "while " + N(100.0 * atRest / frames / watched, "0") + "% of them rested on average");
+        Check(atRest / (double)frames > watched * 0.3 && NoWarnings() && SafeCount() == 0, "while " + N(100.0 * atRest / frames / watched, "0") + "% of them rested on average, and " + N(100.0 * asleep / frames / 25, "0") + "% of the doors' scripts");
+    }
+
+    /// <summary>Which doors' scripts rest, and what brings them back.</summary>
+    static void DoorScriptsTest()
+    {
+        Console.WriteLine("== the scripts of doors at rest");
+        LoopAtStart = BuildLoop;
+        Start(NoCleanup);
+        List<Twin> twins = Map(12, 3, 3, 2);
+        twins.Add(Door<Timed173PryableDoor>(3));
+        RunDoors();
+        Run(25);
+        Check(ScriptsAtRest == 18 && twins[20].Script == null && TestDoors.Count(d => !d.enabled) == 18, "18 doors of the classes whose Update is known; SCP-173's gate runs on (" + ScriptsAtRest + ")");
+        Check(TestDoors.Count(d => !d.enabled && LabApi.Features.Wrappers.Door.FakeAsked.Contains(d)) == 18, "LabAPI has been asked for each of them while its script was still on");
+        twins[0].Lock(5);
+        Frame(1.0 / 60);
+        Check(twins[0].Script.enabled && twins[0].Script.FakeLocks == 1 && ScriptsAtRest == 17, "one is locked by a message from the network: its script says so in the same frame");
+        Run(3);
+        Check(!twins[0].Script.enabled && ScriptsAtRest == 18, "and rests again");
+        twins[1].Deny();
+        Frame(1.0 / 60);
+        Check(twins[1].Script.enabled, "somebody without a keycard: the countdown runs");
+        Run(0.9);
+        Check(twins[1].Script.enabled && twins[1].Different() == null, "for a second");
+        Run(1.5);
+        Check(!twins[1].Script.enabled, "then it rests again");
+        // The whole facility at once.
+        foreach (Twin t in twins) if (t.Lock != null) t.Lock(1);
+        Frame(1.0 / 60);
+        Check(ScriptsAtRest == 0 && twins.All(t => t.Different() == null), "all of them are locked at once: every script runs in that frame");
+        Run(5);
+        Check(ScriptsAtRest == 18, "and all rest again");
+
+        // Something takes FeatherLab's marks out of the frame: until they are back it looks in its own Update.
+        UnityEngine.LowLevel.PlayerLoop.FakeLoop = default(UnityEngine.LowLevel.PlayerLoopSystem);
+        BuildLoop();
+        twins[2].Lock(3);
+        Frame(1.0 / 60);
+        Frame(1.0 / 60);
+        Check(twins[2].Script.FakeLocks == 2 && twins[2].Different() == null, "the marks in the frame are gone: a frame later at most");
+        Run(5);
+
+        foreach (Twin t in twins) if (t.Lock != null) t.Lock(0);
+        Frame(1.0 / 60);
+        Run(5);
+        Command(Bot, "featherlab", "set", "rest_idle_scripts", "false");
+        Run(1.1);
+        Check(ScriptsAtRest == 0 && TestDoors.All(d => d.enabled) && DoorsAtRest > 18, "switched off: every script is on, the doors' animation goes on resting");
+        Command(Bot, "featherlab", "set", "rest_idle_scripts", "true");
+        Run(5);
+        Check(ScriptsAtRest == 18, "and on again");
+        // The map goes: a door that is gone is forgotten, whatever it has to do.
+        ((UnityEngine.Object)twins[3].Script).FakeDestroyed = true;
+        twins[3].Watched.Animator.FakeDestroyed = true;
+        DoorVariant.AllDoors.Remove(twins[3].Script);
+        twins[3].Lock(1);
+        Run(2);
+        Check(ScriptsAtRest == 17 && SafeCount() == 0, "a door that was removed");
+        Plug.Disable(); Plug = null;
+        Check(TestDoors.Where(d => d != twins[3].Script).All(d => d.enabled), "plugin disabled: every script is on");
+        Check(NoWarnings(), "no warning");
+        LoopAtStart = null;
+    }
+
+    static object Cameras { get { return GetF(T("Core"), "Cameras"); } }
+    static int CamerasAtRest { get { return (int)GetF(Cameras, "Resting"); } }
+
+    static void CamerasTest()
+    {
+        Console.WriteLine("== SCP-079's cameras");
+        LoopAtStart = BuildLoop;
+        Start(NoCleanup);
+        Scp079InteractableBase.AllInstances.Clear();
+        Scp079Role.ActiveInstances.Clear();
+        const int n = 60;
+        var ours = new List<Scp079Camera>();
+        var games = new List<Scp079Camera>();
+        var r = new System.Random(4);
+        for (int i = 0; i < n; i++)
+        {
+            Scp079Camera a = new Scp079Camera(), b = new Scp079Camera();
+            float x = r.Next(-90, 90), y = r.Next(-90, 90);
+            foreach (Scp079Camera c in new[] { a, b }) { c.VerticalAxis.TargetValue = x; c.HorizontalAxis.TargetValue = y; c.ZoomAxis.TargetValue = 0; c.VerticalAxis.SoundEffectSource.volume = 0.5f; }
+            ours.Add(a);
+            games.Add(b);
+            Scp079InteractableBase.AllInstances.Add(a);
+        }
+        // One an admin put there, and something that is not a camera.
+        var toy = new Scp079Camera { IsToy = true };
+        Scp079InteractableBase.AllInstances.Add(toy);
+        Scp079InteractableBase.AllInstances.Add(new FakeSpeaker());
+        var one = new Scp079Role();
+        var other = new Scp079Role();
+        one.FakeStart();
+        other.FakeStart();
+        GameUpdate = () => { for (int i = 0; i < n; i += 2) { ours[i].FakeFrame(); games[i].FakeFrame(); } toy.FakeFrame(); };
+        GameUpdateAfter = () => { for (int i = 1; i < n; i += 2) { ours[i].FakeFrame(); games[i].FakeFrame(); } };
+        Run(5);
+        Check(CamerasAtRest == n && ours.All(c => !c.enabled) && toy.enabled, "all " + n + " rest, one that an admin put there does not");
+        Check(Row("Cameras") == "60 of SCP-079's 60 until somebody looks through them", Row("Cameras"));
+        int updates = ours.Sum(c => c.FakeUpdates);
+        Run(1);
+        Check(ours.Sum(c => c.FakeUpdates) == updates, "none of them is asked any more");
+
+        string wrong = null;
+        int now = -1, taken = 0, atRest = 0, frames = 0;
+        for (int f = 0; f < 60 * 120 && wrong == null; f++)
+        {
+            // SCP-079 goes from camera to camera and looks around: messages from the network, before the scripts run.
+            if (r.Next(90) == 0)
+            {
+                now = r.Next(8) == 0 ? -1 : r.Next(n);
+                taken++;
+                Scp079Role.ActiveInstances.Add(one);
+                Scp079Role.ActiveInstances.Add(other);
+                one.CurrentCameraSync.FakeTake(now < 0 ? null : ours[now]);
+                other.CurrentCameraSync.FakeTake(now < 0 ? null : games[now]);
+            }
+            if (now >= 0 && r.Next(12) == 0)
+            {
+                float x = r.Next(-90, 90), y = r.Next(-90, 90);
+                foreach (Scp079Camera c in new[] { ours[now], games[now] }) { c.VerticalAxis.TargetValue = x; c.HorizontalAxis.TargetValue = y; }
+            }
+            Frame(r.Next(2) == 0 ? 1.0 / 60 : 1.0 / 57);
+            frames++;
+            atRest += CamerasAtRest;
+            for (int i = 0; i < n && wrong == null; i++)
+                if (ours[i].FakeState != games[i].FakeState) wrong = "frame " + f + ", camera " + i + ": " + ours[i].FakeState + ", not " + games[i].FakeState;
+        }
+        Check(wrong == null && taken > 50, wrong ?? "two minutes with an SCP-079 that changes cameras " + taken + " times and looks around: every camera as without FeatherLab in every frame");
+        Check(atRest / (double)frames > n * 0.9, "while " + N(100.0 * atRest / frames / n, "0") + "% of them rested");
+
+        // A plugin turns one nobody looks through.
+        one.CurrentCameraSync.FakeTake(null);
+        other.CurrentCameraSync.FakeTake(null);
+        Run(5);
+        ours[7].HorizontalAxis.TargetValue = 90; games[7].HorizontalAxis.TargetValue = 90;
+        float from = ours[7].HorizontalAxis.CurValue;
+        Run(0.2);
+        Check(from == 90 || ours[7].HorizontalAxis.CurValue != from, "a plugin turns a camera nobody looks through: it begins to turn within a fifth of a second");
+        Run(8);
+        Check(ours[7].HorizontalAxis.CurValue == 90 && CamerasAtRest == n, "arrives, and rests again (" + ours[7].FakeState + ", " + CamerasAtRest + ")");
+        ((UnityEngine.Object)ours[8]).FakeDestroyed = true;
+        Scp079InteractableBase.AllInstances.Remove(ours[8]);
+        Run(3);
+        Check(CamerasAtRest == n - 1 && SafeCount() == 0, "one that is gone is forgotten");
+        Command(Bot, "featherlab", "set", "rest_idle_scripts", "false");
+        Run(0.1);
+        Check(ours.Where(c => c != ours[8]).All(c => c.enabled) && Row("Cameras") == "off (rest_idle_scripts is off)", "switched off: all are on");
+        Command(Bot, "featherlab", "set", "rest_idle_scripts", "true");
+        Run(5);
+        Check(CamerasAtRest == n - 1, "and on again");
+        LabApi.Features.Wrappers.Round.InProgress = false;
+        ServerEvents.RaiseRoundRestarted();
+        Check(ours.Where(c => c != ours[8]).All(c => c.enabled), "the round is over: all are on");
+        Plug.Disable(); Plug = null;
+        Check(NoWarnings(), "no warning");
+        Scp079InteractableBase.AllInstances.Clear();
+        Scp079Role.ActiveInstances.Clear();
+        LoopAtStart = null;
     }
 
     // ---- the players' animation --------------------------------------------------------------------------------------------------------------
@@ -635,7 +837,7 @@ public static partial class Harness
         Check(PlayersAtRest == 0, "a new role: animated for at least 5 s (the role is being set up)");
         Run(0.5);
         Check(PlayersAtRest == 2 && AtRest(c, d) && Animated(a, b), "a Class-D and a Chaos Insurgent far from everybody else rest (friends of each other); an enemy at 30 m: not");
-        Check(Status().Contains("Players' animation on the server: 2 of 4 humans rest because no enemy is near"), Line(Status(), "Players' animation"));
+        Check(Row("Animation").StartsWith("2 of 4 humans, because no enemy is near"), Row("Animation"));
         Place(b.Hub, V(45, 0, 0));
         Run(2.8);
         Check(Animated(a, b), "the enemy goes away, beyond 44 m: still animated for 3 s");
@@ -736,7 +938,7 @@ public static partial class Harness
         hurt(d.Hub, c.Hub, new FakeShot(d.Hub, 30));
         AttackerDamageHandler.FakeFriendlyFireMultiplier = 0;
         Run(0.2);
-        Check(Animated(c, d) && AtRest(a) && Status().Contains("(everybody counts as an enemy: another plugin decides who can hurt whom)"), "friends hurt each other although friendly fire is off: a plugin has rules of its own, so everybody counts from now on");
+        Check(Animated(c, d) && AtRest(a) && Row("Animation").Contains("(everybody counts as one: a plugin decides who can hurt whom)"), "friends hurt each other although friendly fire is off: a plugin has rules of its own, so everybody counts from now on");
         ServerEvents.RaiseRoundRestarted();
         Run(3.5);
         Check(AtRest(c, d), "until the next round");
@@ -770,7 +972,7 @@ public static partial class Harness
         GoesOn();
         Frame(1.0 / 60);
         Check(Animated(a, b, c, d, tutorial) && AnyWrong() == null && Walkers.All(w => w.Culler.enabled), AnyWrong() ?? "turned off by a reload: everybody is animated from the next frame on");
-        Check(Status().Contains("Players' animation on the server: nobody rests (rest_unseen_players is off)"), Line(Status(), "Players' animation"));
+        Check(Row("Animation").Contains("(rest_unseen_players is off"), Row("Animation"));
         Check(PlayerEvents.HurtListeners == 0, "and FeatherLab no longer listens to anything for it");
         Reload(EveryFrame);
         Run(6);
@@ -788,7 +990,7 @@ public static partial class Harness
         c = Walk(RoleTypeId.ClassD, Team.ClassD, V(500, 0, 0));
         RunWalkers();
         Run(10);
-        Check(Animated(c) && Status().Contains("Players' animation on the server: the game's own (this is not a dedicated server)."), "not a dedicated server (the host plays too): nothing is touched");
+        Check(Animated(c) && Row("Animation") == "off (this is not a dedicated server)", "not a dedicated server (the host plays too): nothing is touched");
 
         Start(EveryFrame);
         NewPlayer(Kind.Host);
@@ -979,7 +1181,7 @@ public static partial class Harness
         Check(Transform.WorldWrites == 0 && !armor.enabled, "the armor's bones are not moved");
 #endif
         Check(!vest.updateWhenOffscreen && vest.enabled && face.enabled, "a skin that would be worked out unseen in every frame no longer is; it stays switched on");
-        Check(Status().Contains("Looks on the server: 50 bones of 3 player models no longer copied for looks."), Line(Status(), "Looks on the server"));
+        Check(Row("Looks").StartsWith("50 copied bones of 3 player models"), Row("Looks"));
         int children = Component.ChildSearches;
         Run(30);
         Check(Component.ChildSearches == children, "each model is looked through once");
@@ -994,7 +1196,7 @@ public static partial class Harness
 #else
         Check(Transform.WorldWrites == 49, "the game does it all again");
 #endif
-        Check(Status().Contains("Looks on the server: left on (skip_server_visuals is off)."), "the status says so");
+        Check(Row("Looks") == "off (skip_server_visuals is off)", "the status says so");
         Reload(NoCleanup);
         Run(1.5);
         Check(many.FakeBones.Length == 4 && !glow.enabled, "on again");
@@ -1005,7 +1207,7 @@ public static partial class Harness
         Check(his.FakeBones.Length == 2 && Component.ChildSearches == children * 2 + 1, "a new model: done once, the others not again");
         second.Model.FakeDestroyed = true;
         Run(1.5);
-        Check(Status().Contains("Looks on the server: 50 bones of 3 player models"), "a model that is destroyed is forgotten");
+        Check(Row("Looks").StartsWith("50 copied bones of 3 player models "), "a model that is destroyed is forgotten");
         Check(SafeCount() == 0, "nothing went wrong");
         Plug.Disable(); Plug = null;
         Check(ReferenceEquals(many.FakeBones, all) && glow.enabled, "plugin disabled: everything as it was");
@@ -1016,7 +1218,7 @@ public static partial class Harness
         RunWalkers();
         int most = 0, last = Component.ChildSearches;
         for (int f = 0; f < 80; f++) { Frame(1.0 / 60); most = Math.Max(most, Component.ChildSearches - last); last = Component.ChildSearches; }
-        Check(most == 1 && Status().Contains("576 bones of 12 player models"), "many at once: one model per frame");
+        Check(most == 1 && Row("Looks").StartsWith("576 copied bones of 12 player models "), "many at once: one model per frame");
 
         LoopAtStart = () => { BuildLoop(); ServerStatic.FakeDedicated = false; };
         Start(NoCleanup);
@@ -1026,7 +1228,7 @@ public static partial class Harness
         ServerEvents.RaiseWaitingForPlayers();
         RunWalkers();
         Run(3);
-        Check(his.FakeBones.Length == 49 && Status().Contains("Looks on the server: left on (this is not a dedicated server)."), "not a dedicated server: everything stays on");
+        Check(his.FakeBones.Length == 49 && Row("Looks") == "off (this is not a dedicated server)", "not a dedicated server: everything stays on");
 
         LoopAtStart = null;
     }
@@ -1061,7 +1263,8 @@ public static partial class Harness
 
     static int UnseenSkins(InventorySystem.Items.Firearms.FirearmWorldmodel gun) { return gun.Renderers.OfType<SkinnedMeshRenderer>().Count(x => x.updateWhenOffscreen); }
     static void Turn(Behaviour part) { part.GetType().GetMethod("FakeFrame").Invoke(part, null); }
-    static string Also() { return Line(Status(), "  Also off"); }
+    /// <summary>The second row about looks: what is off on the map, on guns and on players.</summary>
+    static string Also() { var m = System.Text.RegularExpressions.Regex.Match(Row("Looks"), " player models? (.+)$"); return m.Groups[1].Value; }
 
     static void SceneVisualsTest()
     {
@@ -1096,7 +1299,7 @@ public static partial class Harness
         Check(fan.transform.localRotation.w == at.w && fan.transform.localRotation.y == at.y, "the fan stands still");
         Turn(machine);
         Check(machine.transform.localRotation.y != 0, "what is left turns as before (the game's own code)");
-        Check(Also() == "  Also off: 225 screens and 2 turning parts on the map, 0 gun skins, 1 screen effect.", Also());
+        Check(Also() == "225 screens, 2 turning parts, 0 gun skins, 1 screen effect", Also());
 
         // Guns.
         var com15 = Gun(1, true, true, false); var ak = Gun(2);
@@ -1123,7 +1326,7 @@ public static partial class Harness
         Run(2.5);
         Check(on.All(x => x.enabled), "a new player's screen effects are left alone at first");
         Run(2);
-        Check(on.All(x => !x.enabled) && visuals.enabled && Also().EndsWith(", 6 screen effects."), "then the five that would look around in every frame are off, and nothing else on the player");
+        Check(on.All(x => !x.enabled) && visuals.enabled && Also().EndsWith(", 6 screen effects"), "then the five that would look around in every frame are off, and nothing else on the player");
         int children = Component.ChildSearches;
         Run(5);
         Check(Component.ChildSearches == children, "each player is looked through once");
@@ -1131,7 +1334,7 @@ public static partial class Harness
         hub.playerEffectsController.FakeDestroyed = true;
         foreach (var x in on) x.FakeDestroyed = true;
         Run(1.1);
-        Check(Also().EndsWith(", 1 screen effect."), "a player who left is forgotten");
+        Check(Also().EndsWith(", 1 screen effect"), "a player who left is forgotten");
 
         // The next map.
         foreach (UnityEngine.Object o in UnityEngine.Object.FakeScene) o.FakeDestroyed = true;
@@ -1142,13 +1345,13 @@ public static partial class Harness
         Behaviour otherFan = Put(Turning(new MeshRenderer()));
         ServerEvents.RaiseWaitingForPlayers();
         Run(3.2);
-        Check(next.All(x => !x.enabled) && !otherFan.enabled && Also().Contains("Also off: 55 screens and 1 turning part on the map"), "the next round's map: done again, and of the old one only what is still there counts: " + Also());
+        Check(next.All(x => !x.enabled) && !otherFan.enabled && Also().StartsWith("55 screens, 1 turning part, "), "the next round's map: done again, and of the old one only what is still there counts: " + Also());
 
         Reload(c => { NoCleanup(c); SetF(c, "SkipServerVisuals", false); });
         Frame(1.0 / 60);
         Check(next.Where((x, i) => i % 10 != 3).All(x => x.enabled) && next.Where((x, i) => i % 10 == 3).All(x => !x.enabled) && menu.enabled && otherFan.enabled && UnseenSkins(shotgun) == 4,
               "turned off by a reload: everything as it was, and what the game had off stays off");
-        Check(!Status().Contains("  Also off"), "and no line about it in the status");
+        Check(Also() == "" && !Status().Contains("screen effect"), "and no line about it in the status");
         Reload(NoCleanup);
         Run(1.2);
         Check(next.All(x => !x.enabled) && !otherFan.enabled && UnseenSkins(shotgun) == 0, "on again in the middle of a round: within a second");
@@ -1162,7 +1365,7 @@ public static partial class Harness
         Run(1);
         UnityEngine.Object.FakeSearchThrows = new InvalidOperationException("fake broken engine");
         Run(3);
-        Check(next.All(x => x.enabled != (next.IndexOf(x) % 10 == 3)) && UnseenSkins(gun) == 1 && Status().Contains("\n  Screens, turning parts and guns: left on (see the warning in the console).\n") && SafeCount() == 1 && LoggedCount("looks on the server failed") == 1,
+        Check(next.All(x => x.enabled != (next.IndexOf(x) % 10 == 3)) && UnseenSkins(gun) == 1 && Also() == "does not work: see the warning in the console" && SafeCount() == 1 && LoggedCount("looks on the server failed") == 1,
               "the engine fails while FeatherLab looks for them: everything as it was, one warning");
 
         LoopAtStart = () => { BuildLoop(); ServerStatic.FakeDedicated = false; };
@@ -1172,7 +1375,7 @@ public static partial class Harness
         gun = Gun(1, true);
         ServerEvents.RaiseWaitingForPlayers();
         Run(4);
-        Check(next.Count(x => x.enabled) == 18 && UnseenSkins(gun) == 1 && !Status().Contains("  Also off"), "not a dedicated server: everything stays on");
+        Check(next.Count(x => x.enabled) == 18 && UnseenSkins(gun) == 1 && !Status().Contains("screen effect"), "not a dedicated server: everything stays on");
         LoopAtStart = null;
     }
 

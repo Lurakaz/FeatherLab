@@ -52,21 +52,39 @@ namespace Interactables.Interobjects.DoorUtils
         public bool IsMoving { get { return FakeMoving; } }
         public bool NetworkTargetState { get { return TargetState; } set { TargetState = value; } }
 #endif
+        [Flags]
+        public enum CollisionsDisablingReasons : byte { DoorClosing = 1, Scp106 = 2 }
+        public ushort ActiveLocks;
+        public BoxCollider[] AllColliders { get { return _fakeColliders; } }
+        private readonly BoxCollider[] _fakeColliders = { new BoxCollider() };
         private bool _prevState;
+        private ushort _prevLock;
+        private byte _existenceCooldown = 2;
+        private CollisionsDisablingReasons _collidersStatus;
+        private bool _collidersActivationPending;
+        private float _remainingDeniedCooldown;
+        private ReferenceHub _triggerPlayer;
+        public event Action OnLockChanged;
+        public event Action OnStateChanged;
         public abstract float GetExactState();
+        public abstract bool AnticheatPassageApproved();
         internal virtual void TargetStateChanged() { }
+        protected virtual void LockChanged(ushort prevValue) { FakeLocks++; }
+        private void SetColliders() { throw Graft.Missing; }
+        protected virtual void Update() { throw Graft.Missing; }
 
-        // The game's, without locks, sounds, buttons and colliders.
-        protected virtual void Update()
-        {
-            if (_prevState == TargetState) return;
-            TargetStateChanged();
-            _prevState = TargetState;
-        }
-
-        /// <summary>Harness: Unity's per-frame call.</summary>
-        public void FakeFrame() { if (enabled) Update(); }
+        /// <summary>Harness: Unity's per-frame call, and how often it came.</summary>
+        public void FakeFrame() { if (!enabled) return; FakeUpdates++; Update(); }
+        public int FakeUpdates, FakeLocks, FakeHeard;
+        public DoorVariant() { OnLockChanged += () => FakeHeard++; OnStateChanged += () => FakeHeard += 1000; }
+        /// <summary>Somebody without a keycard, as ServerInteract does it.</summary>
+        public void FakeDeny() { _remainingDeniedCooldown = 1; }
+        /// <summary>Everything the script has changed or still counts down.</summary>
+        public virtual string FakeState { get { return _prevState + " " + _prevLock + " " + _existenceCooldown + " " + _collidersStatus + " " + _collidersActivationPending + " " + _remainingDeniedCooldown + " " + AllColliders[0].isTrigger + " " + FakeLocks + " " + FakeHeard; } }
     }
+
+    public enum DoorAction { Opened, Closed, AccessGranted, AccessDenied, Locked, Unlocked, Destroyed }
+    public static class DoorEvents { public static void TriggerAction(DoorVariant variant, DoorAction action, ReferenceHub user) { } }
 
 #if SL15
     public interface IDoorDriver
@@ -128,6 +146,8 @@ namespace Interactables.Interobjects
         protected override void Update() { throw Graft.Missing; }
         protected void Start() { throw Graft.Missing; }
         internal override void TargetStateChanged() { throw Graft.Missing; }
+        public override bool AnticheatPassageApproved() { return TargetState || GetExactState() > 0.2f; }
+        public override string FakeState { get { return base.FakeState + " " + _remainingAnimCooldown + " " + _animationNeedsRefreshing + " " + _lastAppliedAnimationState; } }
 
         /// <summary>Harness: the door's moving part, how far it goes, and what drives it.</summary>
         public Transform FakeLeaf { get { return _stateMoveable; } }
@@ -175,13 +195,30 @@ namespace Interactables.Interobjects
     public class BreakableDoor : BasicDoor
     {
         private bool _destroyed;
+        private bool _prevDestroyed;
         public virtual bool IsDestroyed { get { return _destroyed; } set { _destroyed = value; } }
+#if SL15
+        public event Action<bool> OnDestroyedChanged;
+#else
+        public event Action OnDestroyedChanged;
+#endif
+        private void ClientDestroyEffects() { FakeEffects++; }
+        private void ClientRepairEffects() { FakeEffects += 100; }
+        protected override void Update() { throw Graft.Missing; }
+        public int FakeEffects;
+        public override string FakeState { get { return base.FakeState + " " + _prevDestroyed + " " + FakeEffects; } }
     }
+
+    public class ElevatorDoor : BasicDoor { }
+    public class BasicNonInteractableDoor : BasicDoor { }
+    /// <summary>SCP-173's gate does more in its Update than a gate: its script is none of FeatherLab's business.</summary>
+    public class Timed173PryableDoor : PryableDoor { }
 
     /// <summary>Harness: a door made of doors (a checkpoint): not a BasicDoor.</summary>
     public class FakeCheckpointDoor : DoorVariant
     {
         public override float GetExactState() { return TargetState ? 1 : 0; }
+        public override bool AnticheatPassageApproved() { return TargetState; }
     }
 }
 

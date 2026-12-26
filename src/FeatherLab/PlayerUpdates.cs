@@ -428,7 +428,7 @@ namespace FeatherLab
             if (_on && Writer<FpcPositionMessage>.write == Hook) Writer<FpcPositionMessage>.write = _original;
             // If something else took FeatherLab's place in the meantime it may still call Hook, which then only passes on.
             _on = false;
-            Part();
+            PartWays();
             LastMs = double.NaN;
             for (int i = 0; i < _count; i++) _rows[i].Forget();
             _count = 0;
@@ -562,7 +562,9 @@ namespace FeatherLab
                     {
                         receiver = hub.netId;
                         long began = Clock.Ticks;
+                        Core.Own = "player updates";
                         bool done = WriteFast(writer, hub);
+                        Core.Own = null;
                         _ticks += Clock.Ticks - began;
                         if (_giveUp != null)
                         {
@@ -575,6 +577,7 @@ namespace FeatherLab
                 }
                 catch (Exception e)
                 {
+                    Core.Own = null;
                     // The game writes this message instead, in full: it must not leave out what FeatherLab only noted as sent.
                     writer.Position = start;
                     _sent.Remove(receiver);
@@ -1187,21 +1190,34 @@ namespace FeatherLab
 
         // ---- status ---------------------------------------------------------------------------------------------------------
 
-        public static string Describe(Settings s)
+        public static Part Tell(Settings s)
         {
-            if (!s.FastPlayers) return "the game's own (fast_player_updates is off)";
-            if (!_on) return "the game's own (" + (_cannot ?? "not started yet") + ")";
-            string text = "FeatherLab's";
-            if (!double.IsNaN(LastMs)) text += ", " + Fmt.F(LastMs, "0.00") + " ms per tick for " + Fmt.Count(Math.Max(0, _count - 1), "player", "players");
-            if (_guests != Guests.None)
-                text += "; together with " + With + ", for " + _pairsLeft.ToString("N0", Fmt.C) + " of " + _pairs.ToString("N0", Fmt.C) + " pairs of players";
+            if (!s.FastPlayers) return Part.Off("fast_player_updates is off");
+            if (!_on) return _cannot == null ? Part.Waits("not started yet") : Part.Broken(_cannot);
+            string text = double.IsNaN(LastMs) ? "worked out FeatherLab's way" : Fmt.F(LastMs, "0.00") + " ms per tick for " + Fmt.Count(Math.Max(0, _count - 1), "player", "players");
+            if (_guests != Guests.None) text += ", together with " + With + " (" + _pairsLeft.ToString("N0", Fmt.C) + " of " + _pairs.ToString("N0", Fmt.C) + " pairs of players are left to it)";
             int differences = _differences + _theirDifferences;
-            text += "; " + Checked.ToString("N0", Fmt.C) + " results compared with the game's" + (_guests == Guests.None ? "" : " and theirs") + ", " + Fmt.Count(differences, "difference", "differences");
-#if SL15
-            if (_gunsBroken) text += "; far players sent (see the warning in the console)";
-            else if (s.HideFar) text += "; far players hidden" + (s.HideFarFromRadio ? "" : " from players without a working radio") + ": " + _farHidden.ToString(Fmt.C) + " now";
-#endif
-            return text;
+            if (Checked > 0)
+                text += "; " + (differences == 0 ? "all" : Fmt.Count(differences, "difference", "differences") + " in") + " " + Fmt.Count((int)Math.Min(Checked, int.MaxValue), "check", "checks") + " against the game's own" + (_guests == Guests.None ? "" : " and theirs") + (differences == 0 ? " agree" : "");
+            return Part.Works(text);
         }
+
+#if SL15
+        /// <summary>Players who are too far away to be seen.</summary>
+        public static Part TellFar(Settings s)
+        {
+            if (!s.HideFar) return Part.Off("hide_far_players is off");
+            if (!s.FastPlayers) return Part.Off("it needs fast_player_updates");
+            if (!_on) return _cannot == null ? Part.Waits("not started yet") : Part.Broken("it needs FeatherLab's player updates");
+            if (_gunsBroken) return Part.Broken("see the warning in the console");
+            return Part.Works(Fmt.Count(_farHidden, "view", "views") + " of players beyond " + s.FarDistance.ToString(Fmt.C) + " m left out" + (s.HideFarFromRadio ? "" : ", but not for players with a working radio"));
+        }
+
+        /// <summary>How many views of far players are left out now.</summary>
+        public static int FarHidden
+        {
+            get { return _on && Core.Settings.HideFar && !_gunsBroken ? _farHidden : 0; }
+        }
+#endif
     }
 }

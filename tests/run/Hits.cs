@@ -31,29 +31,29 @@ public static partial class Harness
     {
         Console.WriteLine("== hit registration without Harmony");
         Start(OnlyHits);
-        Check(!Transparent && Logged("FeatherLab does not report itself as transparent: hit registration is on."), "not transparent: it starts as soon as another plugin brings Harmony");
+        Check(!Transparent && Row("Transparent") == "no: hit registration is on", "not transparent: it starts as soon as another plugin brings Harmony");
         Check(Logged("[WARN] [FeatherLab] hit_registration needs Harmony 2, and this server has not loaded it. Put 0Harmony.dll (Harmony 2) in LabAPI's dependencies folder"), "advice logged");
         Run(30);
         Check(LoggedCount(HarmonyAdvice) == 1, "once, however long the server runs");
-        Check(Status().Contains("\nHit registration: the game's own (Harmony is not installed).\n") && !Status().Contains("Late shots"), "status says so");
+        Check(Row("Shots") == "does not work: Harmony is not installed" && Row("Late shots") == "", "status says so");
         Check(!AppDomain.CurrentDomain.GetAssemblies().Any(a => a.GetName().Name == "0Harmony"), "FeatherLab did not load any Harmony itself");
 
         Start(NoCleanup);
-        Check(Transparent && !Logged(HarmonyAdvice) && Status().Contains("\nHit registration: the game's own (hit_registration is off).\n"), "switched off: no advice, transparent");
+        Check(Transparent && !Logged(HarmonyAdvice) && Row("Shots") == "off (hit_registration is off)", "switched off: no advice, transparent");
         Reload(OnlyHits);
         Check(Logged("hit_registration changes gameplay and was off when the server started, so it stays off until the next restart") &&
-              Status().Contains("\nHit registration: the game's own until the next restart (the server was flagged transparent at startup).\n"), "turned on by a reload: not before the next restart");
+              Row("Shots") == "off until the next restart, because it was off when the server started", "turned on by a reload: not before the next restart");
         Reload(NoCleanup);
-        Check(Status().Contains("(hit_registration is off)") && Plug.IsTransparent, "and off again");
+        Check(Row("Shots") == "off (hit_registration is off)" && Plug.IsTransparent, "and off again");
 
         Start(c => { var h = Sub(c, "HitRegistration"); SetF(h, "BehindCoverMs", 50); SetF(h, "LateShotsMs", 5000); SetF(h, "MarginCm", 20f); });
         Check(Logged("config.yml: hit_registration.behind_cover_ms: 50 is outside 100 to 400; using 100.") && Logged("config.yml: hit_registration.late_shots_ms: 5000 is outside 220 to 1000; using 1000.") &&
               Logged("config.yml: hit_registration.margin_cm: 20 is outside 0 to 5; using 5."), "values out of range are corrected, with a warning");
-        Check(Logged("hit registration on (behind cover up to 100 ms, late shots up to 1000 ms, margin 5 cm)"), "and the corrected ones are used");
+        Check(SettingsText.Contains("hit registration on (behind cover up to 100 ms, late shots up to 1000 ms, margin 5 cm)"), "and the corrected ones are used");
         Start(c => { var h = Sub(c, "HitRegistration"); SetF(h, "LateShotsMs", 220); SetF(h, "MarginCm", float.NaN); });
-        Check(Logged("late shots as the game, margin 1 cm") && Logged("config.yml: hit_registration.margin_cm is not a number; using 1."), "220 is the game's own; no number: the default");
+        Check(SettingsText.Contains("late shots as the game, margin 1 cm") && Logged("config.yml: hit_registration.margin_cm is not a number; using 1."), "220 is the game's own; no number: the default");
         Start(c => SetF(c, "HitRegistration", null));
-        Check(Logged("hit registration on (behind cover up to 200 ms, late shots up to 500 ms, margin 1 cm)"), "an empty section: the defaults");
+        Check(SettingsText.Contains("hit registration on (behind cover up to 200 ms, late shots up to 500 ms, margin 1 cm)"), "an empty section: the defaults");
     }
 
     static readonly string[] HitPatches =
@@ -90,7 +90,7 @@ public static partial class Harness
         // The game's code is another one (as here, where it is a stand-in): nothing is touched.
         Start(OnlyHits);
         Check(PatchesOfShots().Count == 0 && TranspilersOn(data) == 0, "the game's shot code is not the expected one: nothing patched");
-        Check(LoggedCount("hit_registration is off until the next restart: FpcBacktracker..ctor") == 1 && Status().Contains("\nHit registration: the game's own (FpcBacktracker..ctor"), "said once, and in the status: " + Logger.Lines.FirstOrDefault(l => l.Contains("hit_registration is off")));
+        Check(LoggedCount("hit_registration is off until the next restart: FpcBacktracker..ctor") == 1 && Row("Shots").StartsWith("does not work: FpcBacktracker..ctor"), "said once, and in the status: " + Logger.Lines.FirstOrDefault(l => l.Contains("hit_registration is off")));
         Check(Transparent, "and transparent");
         Run(30);
         Check(LoggedCount("hit_registration is off until the next restart") == 1 && PatchesOfShots().Count == 0, "it does not try again");
@@ -98,13 +98,13 @@ public static partial class Harness
         Hits = true;
         Start(OnlyHits);
         Check(ShotsPatched, "five patches of the game's shot code, before all other plugins' (" + string.Join("; ", PatchesOfShots().ToArray()) + ")");
-        Check(!Transparent && Logged("FeatherLab does not report itself as transparent: hit registration is on."), "not transparent, and the startup line says why");
+        Check(!Transparent && Row("Transparent") == "no: hit registration is on", "not transparent, and the startup line says why");
         Check(NoWarnings(), "no warnings" + string.Join("", Logger.Lines.Where(l => l.Contains("[WARN]") || l.Contains("[ERROR]")).Select(l => "\n        " + l).ToArray()));
         Check(TranspilersOn(data) == 1 && TranspilersOn(request) == 1, "both instantiations of FullAutoShotsQueue<T>.TryDequeue patched (ShotBacktrackData and AutomaticActionModule.ShotRequest)");
         var changes = Changes(data);
         Check(changes.Count == 1 && changes[0].EndsWith("ldc.r8 0.2199999988079071 -> ldc.r8 0.5"), "exactly one instruction changed: the 0.22 constant, now 0.5 (" + string.Join("; ", changes.ToArray()) + ")");
         Check(Changes(request).Count == 1, "same in the ShotRequest queue");
-        Check(Status().Contains("\nHit registration: FeatherLab's. This round: no shots yet.\n  Late shots wait up to 500 ms (the game: 220 ms).\n"), "status");
+        Check(Row("Shots") == "none yet" && Row("Late shots") == "wait up to 500 ms (the game: 220 ms)", "status");
         Check(GetF(T("FrameClock"), "AfterBodies") != null, "the players are looked at after every animation");
 
         var patched = (MethodInfo)GetF(StateOf(data), "Replacement");
@@ -124,25 +124,27 @@ public static partial class Harness
         ((int[])GetF(tally, "Saved"))[0] = 9; ((int[])GetF(tally, "Saved"))[3] = 1;
         tally.GetType().GetMethod("HiddenHit").Invoke(tally, new object[] { 0.1 }); tally.GetType().GetMethod("HiddenHit").Invoke(tally, new object[] { 0.05 });
         tally.GetType().GetMethod("Shooter").Invoke(tally, new object[] { 0.3f }); tally.GetType().GetMethod("Target").Invoke(tally, new object[] { 0.01f });
-        const string text = "200 shots, 80 of them hit; 10 bullets the game would have missed (the body stood differently 9, an invisible object was in the way 1); 3 body hits were headshots";
-        const string fair = "2 hits on somebody who had just gone out of sight, 75 ms before on average; 2 shots not counted because that was longer ago than 200 ms; 1 shot from around a corner started where the game had the shooter";
-        string st = Status();
-        Check(st.Contains("\nHit registration: FeatherLab's. This round: " + text + ".\n  Cover: " + fair + ".\n"), "status with shots" + (st.Contains(fair) ? "" : ": " + string.Join(" / ", st.Split('\n').Where(l => l.Contains("Hit reg") || l.Contains("Cover")).ToArray())));
+        const string text = "200 fired, 40% hit; 10 bullets hit only thanks to FeatherLab";
+        Check(Row("Shots") == text && Row(Overview(), "Shots") == "", "status with shots: " + Row("Shots"));
+        string table = Command(new FakeSender(), "featherlab", "hits");
+        Check(LastCommandOk && table.Contains("\n40-80 ms         200    40%      10       2 (75 ms)         2\nall              200    40%      10       2 (75 ms)         2\n") &&
+              Row(Rows(table), "Extra").Contains("(the body stood differently 9, an invisible object was in the way 1); besides, 3 hits on the body counted as the headshots they were") && Row(Rows(table), "Refused").Contains("longer than 200 ms") && Row(Rows(table), "Corners").StartsWith("1 shot from around a corner"),
+              "\"featherlab hits\": the round's shots by ping\n" + table);
         Human(V(0, 0, 0)); Run(20);
         ServerEvents.RaiseRoundRestarted();
-        Check(Logged(" Hit registration: " + text + "; " + fair + "."), "round report");
+        Check(Row(RoundReport(), "Shots") == text, "round report: " + Row(RoundReport(), "Shots"));
         string log = LogText();
         Check(log.Contains(" shots ping=40-80 shots=200 bullets=230 hits=80 game=70 body=9 limbs=0 others=0 invisible=1 heads=3 late=4 covered=2 corners=1 shooter=1/30 target=0 hidden=2/75/100\n"), "data log, by ping: " + log.Split('\n').FirstOrDefault(l => l.Contains(" shots ping=")));
         ServerEvents.RaiseRoundStarted();
-        Check(Status().Contains("This round: no shots yet"), "a new round starts at 0");
+        Check(Row("Shots") == "none yet", "a new round starts at 0");
 
         Reload(c => { OnlyHits(c); SetF(Sub(c, "HitRegistration"), "LateShotsMs", 400); SetF(Sub(c, "HitRegistration"), "BehindCoverMs", 300); SetF(Sub(c, "HitRegistration"), "MarginCm", 2f); });
-        Check(TranspilersOn(data) == 1 && Changes(data)[0].EndsWith("-> ldc.r8 0.4") && Status().Contains("Late shots wait up to 400 ms") && ShotsPatched, "reloaded with 400 ms: the queue is patched again, the rest stays");
+        Check(TranspilersOn(data) == 1 && Changes(data)[0].EndsWith("-> ldc.r8 0.4") && Row("Late shots").StartsWith("wait up to 400 ms") && ShotsPatched, "reloaded with 400 ms: the queue is patched again, the rest stays");
         Check(Math.Abs((double)HitsPart("Cover") - 0.3) < 1e-9 && Math.Abs((float)HitsPart("Margin") - 0.02f) < 1e-6f, "the other settings arrive too");
         Reload(c => { OnlyHits(c); SetF(Sub(c, "HitRegistration"), "LateShotsMs", 0); });
-        Check(TranspilersOn(data) == 0 && TranspilersOn(request) == 0 && Changes(data).Count == 0 && Status().Contains("Late shots wait up to 220 ms (the game's own)") && ShotsPatched, "0: the queue is the game's again, the rest stays");
+        Check(TranspilersOn(data) == 0 && TranspilersOn(request) == 0 && Changes(data).Count == 0 && Row("Late shots") == "wait up to 220 ms (the game's own)" && ShotsPatched, "0: the queue is the game's again, the rest stays");
         Reload(NoCleanup);
-        Check(PatchesOfShots().Count == 0 && Status().Contains("(hit_registration is off)"), "switched off: every patch removed");
+        Check(PatchesOfShots().Count == 0 && Row("Shots") == "off (hit_registration is off)", "switched off: every patch removed");
         Reload(OnlyHits);
         Check(ShotsPatched && TranspilersOn(data) == 1, "and on again: allowed, the server was not flagged transparent at startup");
         Command(new FakeSender { Perms = (PlayerPermissions)~0UL }, "featherlab", "set", "hit_registration.enabled", "false");
@@ -191,7 +193,7 @@ public static partial class Harness
         Start(NoCleanup);
         Check(Transparent && PatchesOfShots().Count == 0, "off at startup: transparent, nothing patched");
         Reload(OnlyHits);
-        Check(PatchesOfShots().Count == 0 && TranspilersOn(data) == 0 && Logged("stays off until the next restart") && Status().Contains("the game's own until the next restart"), "turned on by a reload: not applied (the server was flagged transparent at startup)");
+        Check(PatchesOfShots().Count == 0 && TranspilersOn(data) == 0 && Logged("stays off until the next restart") && Row("Shots").StartsWith("off until the next restart"), "turned on by a reload: not applied (the server was flagged transparent at startup)");
         Start(c => SetF(Sub(c, "HitRegistration"), "Enabled", false));
         Check(!Transparent, "body and item cleanup at startup (the default): not transparent");
         Reload(c => { });
@@ -233,8 +235,8 @@ public static partial class Harness
         Check(TranspilersOn(data) == 0 && TranspilersOn(TryDequeueOf(ShotRequestType)) == 0, "nothing patched in the queues: FeatherLab took its patch off again");
         Check(Logged("late_shots_ms could not be applied: FullAutoShotsQueue<") && Logged("the game's code is not as expected (0 shot age checks instead of 1)"), "warning says why: " + Logger.Lines.FirstOrDefault(l => l.Contains("late_shots_ms")));
         string st = Status();
-        Check(ShotsPatched && st.Contains("\nHit registration: FeatherLab's.") && st.Contains("  Late shots") && st.Contains("the game's code is not as expected (0 shot age checks instead of 1)"),
-            "the rest of hit registration works, and the status says what does not: " + st.Split('\n').FirstOrDefault(l => l.Contains("Late shots")));
+        Check(ShotsPatched && Row("Shots") == "none yet" && Row("Late shots").StartsWith("does not work: ") && Row("Late shots").Contains("the game's code is not as expected (0 shot age checks instead of 1)"),
+            "the rest of hit registration works, and the status says what does not: " + Row("Late shots"));
         int dropped;
         var replacement = (MethodInfo)GetF(StateOf(data), "Replacement");
         bool ok = Dequeue(replacement, 1.0, out dropped);

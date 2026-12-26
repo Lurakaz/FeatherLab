@@ -80,8 +80,11 @@ static partial class Harness
         return a.enabled && a.speed == 1 && a.cullingMode == AnimatorCullingMode.AlwaysAnimate && !a.FakeGraph.Stopped;
     }
 
-    static string AnimationLine { get { return Line(Status(), "Players' animation"); } }
-    static string WaysLine { get { return Line(Status(), "  Measured: every"); } }
+    static string AnimationLine { get { return Row("Animation"); } }
+    /// <summary>The same in the freeze log's words.</summary>
+    static string DoingLine { get { return (string)GetF(GetF(T("Core"), "Animation"), "Doing"); } }
+    static readonly HashSet<string> DoingLines = new HashSet<string>();
+    static string WaysLine { get { object a = GetF(T("Core"), "Animation"); return (string)a.GetType().GetMethod("TellWays").Invoke(a, new[] { GetF(T("Core"), "Settings") }) ?? ""; } }
 
     static void AnimationRateTest()
     {
@@ -109,22 +112,25 @@ static partial class Harness
         Run(2.1);
         double first = Rate(Walkers, 1);
         Check(first == 60 && Known("Component") == "Unknown" && Using == "None", "at first everybody is animated in every frame, as in the game");
-        Check(AnimationLine.Contains("; everyone else in every frame until a first player has shown that the animation goes on properly at a lower rate."), AnimationLine);
+        Check(DoingLine.StartsWith("0 of 20 humans at rest, the others animated in every frame"), "in the freeze log's words: " + DoingLine);
+        Check(AnimationLine.Contains(" the others in every frame; a lower rate is still being tried out"), AnimationLine);
         Check(Ready().Contains("Not yet: checking the players' animation."), Ready());
-        double proved = RunUntil(() => AllKnown, 30);
+        double proved = RunUntil(() => { DoingLines.Add(DoingLine); return AllKnown; }, 30);
         Check(proved > 0 && proved < 15 && new[] { "Component", "Graph", "Culling" }.All(w => Known(w) == "Kept"), "three ways to leave an animation out of a frame work here (" + N(proved + 3.1, "0.0") + " s after the round began)");
         Check(Walkers.Count(w => w.Longest > 0.02) == 3 && Walkers.All(w => w.Longest < 0.051), "each was tried on one player; until then nobody else is touched");
         Frame(1.0 / 60);
+        Check(DoingLines.Contains("0 of 20 humans at rest, the others animated in every frame, one of them to check that the animation goes on properly (graph stopped)"), "while one was tried: " + string.Join(" | ", DoingLines.ToArray()));
         Check(Measuring, "then all of them take turns, a few frames each");
         Run(3);
-        Check(AnimationLine.Contains("; everyone else in every frame and every third in turns, to measure what that saves (round 2)."), AnimationLine);
+        Check(AnimationLine.Contains(" the others in every frame or every third, measuring what that saves (round 2)"), AnimationLine);
         Check(Ready().Contains("Not yet: measuring what it saves to animate the players in every third frame (round 2)."), Ready());
         double measured = RunUntil(() => Measured, 60);
         Check(measured > 18 && measured < 20 && Using == "Graph", "after 12 rounds the answer is clear (" + N(measured + 3, "0.0") + " s): stopping the animator's graph saves the most");
-        const string Said = "[INFO] [FeatherLab] Players are animated in every third frame from now on: that saves 0.33 of the 0.50 ms the main thread works per frame (measured with 20 players).";
-        Check(LoggedCount(Said) == 1, Logger.Lines.FirstOrDefault(l => l.Contains("Players are animated")) ?? "nothing was logged");
-        Check(AnimationLine.Contains("; everyone else in every third frame, that saves 0.33 of the 0.50 ms the main thread works per frame (measured with 20 players)."), AnimationLine);
-        Check(WaysLine == "  Measured: every third frame against every frame (0.50 ms), switched off: -0.05 ms saved (+-0.00); graph stopped: 0.33 ms saved (+-0.00); culled: 0.23 ms saved (+-0.00).", WaysLine);
+        const string Said = "[INFO] [FeatherLab] Players' animation: in every third frame from now on. That saves 0.3 of the main thread's 0.5 ms per frame.";
+        Check(LoggedCount(Said) == 1, Logger.Lines.FirstOrDefault(l => l.Contains("Players' animation")) ?? "nothing was logged");
+        Check(AnimationLine.EndsWith(" the others in every third frame, saving 0.3 of 0.5 ms per frame"), AnimationLine);
+        Check(WaysLine == "every third frame instead of every frame (0.50 ms) saves: switched off -0.05 (+-0.00), graph stopped 0.33 (+-0.00), culled 0.23 (+-0.00) ms", WaysLine);
+        Check(DoingLine == "0 of 20 humans at rest, the others animated in every third frame (graph stopped)", "in the freeze log's words: " + DoingLine);
         Check(Ready() == "Ready.", Ready());
         Run(0.2);
         double rate = Rate(Walkers, 10);
@@ -154,7 +160,7 @@ static partial class Harness
         Set("4");
         bool done = LastCommandOk;
         Frame(1.0 / 60);
-        Check(done && !Measured && AnimationLine.Contains("; everyone else in every frame and every fourth in turns, to measure what that saves (round 1)."), AnimationLine);
+        Check(done && !Measured && AnimationLine.Contains(" the others in every frame or every fourth, measuring what that saves (round 1)"), AnimationLine);
         double again = RunUntil(() => Measured, 60);
         rate = Rate(Walkers, 10);
         Check(again > 21 && again < 25 && Math.Abs(rate - 15) < 0.2, "featherlab set player_animation_every_frames 4: measured anew (" + N(again, "0.0") + " s), then every fourth frame (" + N(rate, "0.0") + " times a second)");
@@ -167,7 +173,7 @@ static partial class Harness
         Frame(1.0 / 60);
         rate = Rate(Walkers, 2);
         Check(rate == 60 && Walkers.All(AsTheGame) && AnyWrong() == null, "featherlab set player_animation_every_frames 1: every frame again at once, everything as the game has it");
-        Check(AnimationLine.Contains("; everyone else in every frame."), AnimationLine);
+        Check(AnimationLine.EndsWith(" the others in every frame"), AnimationLine);
         Set("4");
         Frame(1.0 / 60);
         rate = Rate(Walkers, 2);
@@ -175,7 +181,7 @@ static partial class Harness
         Set("3");
         Frame(1.0 / 60);
         rate = Rate(Walkers, 2);
-        Check(Math.Abs(rate - 20) < 0.6 && AnimationLine.Contains("in every third frame, that saves 0.33 of the 0.50 ms"), "3 again: the same, each rate has its own measurement");
+        Check(Math.Abs(rate - 20) < 0.6 && AnimationLine.Contains("in every third frame, saving 0.3 of 0.5 ms"), "3 again: the same, each rate has its own measurement");
         Set("4");
         Frame(1.0 / 60);
         Walker late = Another();
@@ -301,18 +307,18 @@ static partial class Harness
             double least = Walkers.Select((w, i) => (w.Animator.FakeClock - clocks[i]) / 5).Min(), most = Walkers.Select((w, i) => (w.Animator.FakeClock - clocks[i]) / 5).Max();
             Check(Math.Abs(rate - (used == "None" ? 60 : 20)) < 0.3 && least > 0.985 && most < 1.015 && NoWarnings(), "everybody's animation keeps its pace (" + N(least * 100, "0") + " to " + N(most * 100, "0") + "%, " + N(rate, "0.0") + " updates a second), no warning");
         };
-        engine("a stopped graph runs on", () => FakeGraph.StopDoesNothing = true, "Graph", "graph stopped: an animation no longer moved the hit boxes when it was paused for single frames", "Culling");
-        engine("a graph gets no time in the first frame after it was started", () => Animator.FakeFirstFrameEmpty = true, "Graph", "graph stopped: an animation did not keep its pace when it was paused for a frame (0% of the normal speed)", "Culling");
-        engine("an engine that catches up with a stopped graph by itself", () => Animator.FakeCatchesUpItself = true, "None", "graph stopped: 0.33 ms saved", "Graph");
-        engine("an engine that counts the time of what it does not animate", () => { Animator.FakeCulledKeepsTime = true; Costs(25, 29, 9, 2); }, "None", "culled: 0.31 ms saved", "Culling");
-        engine("a stopped graph never starts again", () => FakeGraph.PlayDoesNothing = true, "Graph", "graph stopped: an animation did not keep its pace when it was paused for a frame (0% of the normal speed)", "Culling");
-        engine("this server animates what nobody sees", () => Animator.FakeAlwaysSeen = true, "Culling", "culled: an animation no longer moved the hit boxes when it was paused for single frames", "Graph");
-        engine("an animator that was culled no longer moves its bones", () => { Animator.FakeCullingLosesBones = true; }, "Culling", "culled: an animation no longer moved the hit boxes when it was paused for single frames", "Graph");
-        engine("Unity logs a warning whenever a stopped graph is asked for something", () => FakeGraph.OnSwitch += () => Application.FakeLog("Animator is not playing an AnimatorController", LogType.Warning), "Graph", "graph stopped: an animation made Unity log warnings when it was paused for single frames (", "Culling");
-        engine("(other warnings do not count)", () => FakeGraph.OnSwitch += () => Application.FakeLog("Parent of RectTransform is being set", LogType.Warning), "None", "graph stopped: 0.33 ms saved", "Graph");
-        engine("neither works, and switching the component costs more than it saves", () => { FakeGraph.StopDoesNothing = true; Animator.FakeAlwaysSeen = true; }, "Graph", "switched off: -0.05 ms saved", "None");
-        Check(LoggedCount("[INFO] [FeatherLab] Players stay animated in every frame: leaving frames out saves nothing on this server (measured with 20 players).") == 1 &&
-              AnimationLine.Contains("; everyone else in every frame: a lower rate saves nothing on this server (measured with 20 players)."), AnimationLine);
+        engine("a stopped graph runs on", () => FakeGraph.StopDoesNothing = true, "Graph", "graph stopped (an animation no longer moved the hit boxes when it was paused for single frames", "Culling");
+        engine("a graph gets no time in the first frame after it was started", () => Animator.FakeFirstFrameEmpty = true, "Graph", "graph stopped (an animation did not keep its pace when it was paused for a frame (0% of the normal speed)", "Culling");
+        engine("an engine that catches up with a stopped graph by itself", () => Animator.FakeCatchesUpItself = true, "None", "graph stopped 0.33 ", "Graph");
+        engine("an engine that counts the time of what it does not animate", () => { Animator.FakeCulledKeepsTime = true; Costs(25, 29, 9, 2); }, "None", "culled 0.31 ", "Culling");
+        engine("a stopped graph never starts again", () => FakeGraph.PlayDoesNothing = true, "Graph", "graph stopped (an animation did not keep its pace when it was paused for a frame (0% of the normal speed)", "Culling");
+        engine("this server animates what nobody sees", () => Animator.FakeAlwaysSeen = true, "Culling", "culled (an animation no longer moved the hit boxes when it was paused for single frames", "Graph");
+        engine("an animator that was culled no longer moves its bones", () => { Animator.FakeCullingLosesBones = true; }, "Culling", "culled (an animation no longer moved the hit boxes when it was paused for single frames", "Graph");
+        engine("Unity logs a warning whenever a stopped graph is asked for something", () => FakeGraph.OnSwitch += () => Application.FakeLog("Animator is not playing an AnimatorController", LogType.Warning), "Graph", "graph stopped (an animation made Unity log warnings when it was paused for single frames (", "Culling");
+        engine("(other warnings do not count)", () => FakeGraph.OnSwitch += () => Application.FakeLog("Parent of RectTransform is being set", LogType.Warning), "None", "graph stopped 0.33 ", "Graph");
+        engine("neither works, and switching the component costs more than it saves", () => { FakeGraph.StopDoesNothing = true; Animator.FakeAlwaysSeen = true; }, "Graph", "switched off -0.05 ", "None");
+        Check(LoggedCount("[INFO] [FeatherLab] Players' animation: in every frame, because leaving frames out saves nothing on this server.") == 1 &&
+              AnimationLine.Contains(" the others in every frame: less saves nothing here"), AnimationLine);
         Check(Walkers.All(AsTheGame), "everything as the game has it");
 
         Start(NoCleanup);
@@ -321,7 +327,7 @@ static partial class Harness
         FakeGraph.Throw = new InvalidOperationException("fake graph failure");
         double found = RunUntil(() => Measured, 120);
         Check(found > 0 && Known("Graph") == "Lost" && Using == "Culling" && LoggedCount("player animation failed: System.InvalidOperationException: fake graph failure") == 1 && SafeCount() == 1, "stopping a graph throws: that way is off after the first error, the others are not");
-        Check(Math.Abs(Rate(Walkers, 5) - 20) < 0.3 && AnyWrong() == null && WaysLine.Contains("graph stopped: InvalidOperationException: fake graph failure"), WaysLine);
+        Check(Math.Abs(Rate(Walkers, 5) - 20) < 0.3 && AnyWrong() == null && WaysLine.Contains("graph stopped (InvalidOperationException: fake graph failure)"), WaysLine);
 
         // An engine that loses half of the time of an animator whose component was off: nobody can rest there.
         Start(NoCleanup);
@@ -332,7 +338,7 @@ static partial class Harness
         Check(LoggedCount(PaceLost) == 1 && SafeCount() == 0, "the animation does not keep its pace when the component is switched: three players tried, then off, one warning");
         foreach (Walker w in Walkers) w.Animator.FakeForgets = 0;
         Check(Rate(Walkers, 2) == 60 && Walkers.All(AsTheGame), "everybody is animated in every frame, as in the game");
-        Check(AnimationLine.Contains("Players' animation on the server: the game's own (an animation did not keep its pace when it was paused for a frame (50% of the normal speed))."), AnimationLine);
+        Check(AnimationLine == "does not work: an animation did not keep its pace when it was paused for a frame (50% of the normal speed)", AnimationLine);
         Check(Ready() == "Ready.", "nothing is left to find out");
 
         // Resting is the same pause: it needs the proof too, also when nobody is animated less often.
@@ -382,7 +388,7 @@ static partial class Harness
         foreach (Walker w in Walkers) w.Forgetful = true;
         Animator.FakeAlwaysSeen = true;
         t = RunUntil(() => Using != "Culling", 400);
-        Check(t > 0 && Using == "None" && LoggedCount("Every player is animated in every frame again, as without FeatherLab.") == 1 && AnimationLine.Contains("in every frame: a lower rate saves nothing on this server"), "that one stops working too, and the last one saves nothing: every frame");
+        Check(t > 0 && Using == "None" && LoggedCount("Every player is animated in every frame again, as without FeatherLab.") == 1 && AnimationLine.Contains("in every frame: less saves nothing here"), "that one stops working too, and the last one saves nothing: every frame");
         Check(Rate(Walkers, 2) == 60 && Walkers.All(AsTheGame), "everything as the game has it");
 
         Found();
@@ -400,7 +406,7 @@ static partial class Harness
         Crowd(12);
         double t = RunUntil(() => Measured, 90);
         Check(t > 0 && Using == "None" && NoWarnings(), "every way costs more than it saves: clear after " + N(t, "0") + " s");
-        Check(WaysLine == "  Measured: every third frame against every frame (0.02 ms), switched off: -0.22 ms saved (+-0.00); graph stopped: -0.06 ms saved (+-0.00); culled: -0.05 ms saved (+-0.00).", WaysLine);
+        Check(WaysLine == "every third frame instead of every frame (0.02 ms) saves: switched off -0.22 (+-0.00), graph stopped -0.06 (+-0.00), culled -0.05 (+-0.00) ms", WaysLine);
         Check(Rate(Walkers, 5) == 60 && Walkers.All(AsTheGame) && Ready() == "Ready.", "every frame, everything as the game has it");
         Costs();
         Run(120);
@@ -409,7 +415,7 @@ static partial class Harness
         Check(t > 0 && t < 1700, "but half an hour later");
         RunUntil(() => Measured && !Measuring, 60);
         double rate = Usual(5);
-        Check(Using == "Graph" && Math.Abs(rate - 20) < 0.3 && LoggedCount("Players are animated in every third frame from now on") == 1, "it saves something now: " + Using + ", " + N(rate, "0.0") + " updates a second, " + LoggedCount("Players are animated in every third frame from now on") + " line in the log");
+        Check(Using == "Graph" && Math.Abs(rate - 20) < 0.3 && LoggedCount("Players' animation: in every third frame from now on") == 1, "it saves something now: " + Using + ", " + N(rate, "0.0") + " updates a second, " + LoggedCount("Players' animation: in every third frame from now on") + " line in the log");
         Run(60);
         for (int i = 0; i < 11; i++) Another();
         Run(5);
@@ -418,7 +424,7 @@ static partial class Harness
         Run(5);
         Check(Measuring && Using == "Graph", "twice as many: measured again");
         RunUntil(() => !Measuring, 60);
-        Check(Using == "Graph" && LoggedCount("Players are animated in every third frame from now on") == 1 && AnimationLine.Contains("(measured with 24 players)") && AnyWrong() == null, AnyWrong() ?? "the same answer: nothing is logged, the status has the new figures");
+        Check(Using == "Graph" && LoggedCount("Players' animation: in every third frame from now on") == 1 && AnimationLine.Contains("the others in every third frame, saving ") && AnyWrong() == null, AnyWrong() ?? "the same answer: nothing is logged, the status has the new figures");
     }
 
     static void AsGoodAsEven()
@@ -435,7 +441,7 @@ static partial class Harness
         foreach (Walker w in Walkers) w.Forgetful = false;
         Run(0.2);
         foreach (Walker w in Walkers) w.Wrong = null;
-        Check(t > 0 && Using == "Component" && AnimationLine.Contains("; everyone else in every third frame, that costs the main thread 0.01 of 4.50 ms per frame, and saves the other threads most of the animation (measured with 20 players)."), AnimationLine);
+        Check(t > 0 && Using == "Component" && AnimationLine.Contains(" the others in every third frame (only other threads gain by that)"), AnimationLine);
         Check(Math.Abs(Usual(5) - 20) < 0.3 && AnyWrong() == null, AnyWrong() ?? "a hundredth of a frame is not worth animating everybody in every frame for");
     }
 
@@ -447,7 +453,7 @@ static partial class Harness
         Crowd(5);
         Run(40);
         Check(AllKnown && !Measured && !Measuring && Rate(Walkers, 5) == 60, "5 players: the ways are known, everybody stays in every frame");
-        Check(AnimationLine.Contains("; everyone else in every frame until 6 are awake: then FeatherLab measures whether a lower rate saves anything.") && Ready() == "Ready.", AnimationLine);
+        Check(AnimationLine.Contains(" the others in every frame; what less saves is measured from 6 awake ones on") && Ready() == "Ready.", AnimationLine);
         Another();
         Run(3);
         Check(Measuring, "a sixth: FeatherLab measures");
@@ -472,7 +478,7 @@ static partial class Harness
             Run(5);
         }
         t = RunUntil(() => Measured, 60);
-        Check(t > 0 && Using == "Graph" && WaysLine.Contains("switched off: -0.0") && AnyWrong() == null, AnyWrong() ?? "players come while it is measured: the answer is the same (" + WaysLine.Trim() + ")");
+        Check(t > 0 && Using == "Graph" && WaysLine.Contains("switched off -0.0") && AnyWrong() == null, AnyWrong() ?? "players come while it is measured: the answer is the same (" + WaysLine.Trim() + ")");
     }
 
     static void OnAndOff()
@@ -513,14 +519,14 @@ static partial class Harness
         }
         Set("3");
         double t = RunUntil(() => Measured, 60);
-        Check(t >= 0 && Using == "Graph" && WaysLine.Contains("graph stopped: 0.33 ms saved") && AnyWrong() == null, AnyWrong() ?? "the same when only the rate is switched");
+        Check(t >= 0 && Using == "Graph" && WaysLine.Contains("graph stopped 0.33 ") && AnyWrong() == null, AnyWrong() ?? "the same when only the rate is switched");
     }
 
     static void AskedAhead()
     {
         Console.WriteLine("== every third frame: a test that asks whether FeatherLab is ready");
         Found();
-        const string Line = "[INFO] [FeatherLab] Players are animated in every third frame from now on";
+        const string Line = "[INFO] [FeatherLab] Players' animation: in every third frame from now on";
         Check(Ready() == "Ready.", Ready());
         Run(850);
         Check(Ready() == "Ready." && !Measuring, "a quarter of an hour later: ready, and not measured again");
@@ -592,7 +598,7 @@ static partial class Harness
         PropertyInfo wayNow = type.GetProperty("Way", All), done = type.GetProperty("Done", All), best = type.GetProperty("Best", All), rounds = type.GetProperty("Rounds", All);
         Func<double[], double, int, object> run = (saves, sd, ways) =>
         {
-            object trial = Activator.CreateInstance(type, All, null, new object[] { ways }, null);
+            object trial = Activator.CreateInstance(type, All, null, new object[] { ways, 40, double.NaN }, null);
             double drift = 0;
             var arg = new object[1];
             int before = 0;
@@ -630,7 +636,7 @@ static partial class Harness
             worst = Math.Max(worst, Math.Abs(s - 0.3));
         }
         Check(ok >= 194 && worst < 0.45, "the figure is right too: within three standard errors in " + ok + " of 200 trials, never off by more than " + N(worst) + " ms");
-        object first = Activator.CreateInstance(type, All, null, new object[] { 3 }, null);
+        object first = Activator.CreateInstance(type, All, null, new object[] { 3, 40, double.NaN }, null);
         var turns = new List<int>();
         for (int f = 0; f < 28 * 12; f++)
         {

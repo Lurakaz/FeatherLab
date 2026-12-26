@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using CommandSystem;
+using RemoteAdmin;
 
 namespace FeatherLab
 {
@@ -24,37 +25,49 @@ namespace FeatherLab
 
         public string Description
         {
-            get { return "FeatherLab: server performance status (\"featherlab help\" lists what else it can do)."; }
+            get { return "How the server runs and what FeatherLab does (featherlab help: all commands)"; }
         }
 
         public bool Execute(ArraySegment<string> arguments, ICommandSender sender, out string response)
         {
-            string sub = arguments.Count > 0 && arguments.Array != null ? (arguments.Array[arguments.Offset] ?? "").Trim().ToLowerInvariant() : "status";
+            string sub = arguments.Count > 0 && arguments.Array != null ? (arguments.Array[arguments.Offset] ?? "").Trim().ToLowerInvariant() : "";
+            // On a server without this class of the game the answer is plain text.
+            Look look = Safe.Get("command", () => LookOf(sender), Look.Plain);
             try
             {
                 switch (sub)
                 {
                     case "":
                     case "status":
-                        response = Report.Status();
+                        response = Report.Overview().Text(look);
+                        return true;
+                    case "details":
+                    case "all":
+                        response = Report.Details().Text(look);
+                        return true;
+                    case "slow":
+                    case "hits":
+                        if (!On(out response)) return false;
+                        response = (sub == "slow" ? Report.Slow() : Report.Shots()).Text(look);
                         return true;
                     case "set":
-                        return Set(arguments, sender, out response);
+                    case "settings":
+                        return Set(arguments, sender, look, out response);
                     case "sweep":
-                        if (!HasPermission(sender, "FacilityManagement", out response)) return false;
-                        if (!Core.Enabled)
-                        {
-                            response = "FeatherLab is not enabled.";
-                            return false;
-                        }
+                    case "clean":
+                        if (!HasPermission(sender, "FacilityManagement", out response) || !On(out response)) return false;
                         if (!World.RoundInProgress())
                         {
                             response = "No round is in progress, so there is nothing to clean.";
                             return false;
                         }
+                        if (!Core.Settings.CleansAnything)
+                        {
+                            response = "Every kind of cleanup is off in the settings, so nothing is removed.";
+                            return false;
+                        }
                         Core.Janitor.RequestPass();
-                        response = "A cleanup pass starts now with the current settings" + (Core.Settings.DryRun ? " (dry run)" : "") +
-                                   ". What it removes is written to the server console.";
+                        response = "FeatherLab cleans up now" + (Core.Settings.DryRun ? " (a dry run: nothing is removed)" : "") + ". The server console says what it did.";
                         return true;
                     case "ready":
                         // For scripts and tests: FeatherLab finds a few things out about a server while players are on it.
@@ -63,14 +76,14 @@ namespace FeatherLab
                         response = pending == null ? "Ready." : "Not yet: " + pending + ".";
                         return true;
                     case "log":
-                        return Where(sender, out response);
+                        return Where(sender, look, out response);
                     case "mark":
                         return Mark(arguments, sender, out response);
                     case "help":
-                        response = Report.Help;
+                        response = Report.Help(new Page().Title("FeatherLab " + Core.PluginVersion + ": commands")).Text(look);
                         return true;
                     default:
-                        response = "Unknown option \"" + sub + "\".\n" + Report.Help;
+                        response = Report.Help(new Page().Title("There is no \"featherlab " + sub + "\". This is what there is:", Tone.Warning)).Text(look);
                         return false;
                 }
             }
@@ -82,17 +95,36 @@ namespace FeatherLab
             }
         }
 
-        private static bool Where(ICommandSender sender, out string response)
+        private static bool On(out string response)
+        {
+            response = Core.Enabled ? null : "FeatherLab is not enabled.";
+            return Core.Enabled;
+        }
+
+        /// <summary>The server console and Remote Admin's text window show colors, each in its own way; everybody else gets plain text.</summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static Look LookOf(ICommandSender sender)
+        {
+            return sender is ServerConsoleSender ? Look.Console : sender is PlayerCommandSender ? Look.Admin : Look.Plain;
+        }
+
+        private static bool Where(ICommandSender sender, Look look, out string response)
         {
             if (DataLog.Path == null)
             {
-                response = "There is no data log: " + DataLog.Describe(Core.Settings) + ".";
+                response = NoLog;
                 return false;
             }
             // The whole path can have the name of the server's owner in it: only for those who may read the configs.
-            string path = HasPermission(sender, "ServerConfigs", out response) ? DataLog.Path : DataLog.Describe(Core.Settings);
-            response = "The data log of this server start:\n" + path + "\nSend it together with the server's own log of the same time. It is at most a quarter of a minute behind.";
+            string path = HasPermission(sender, "ServerConfigs", out response) ? DataLog.Path : DataLog.Short;
+            response = new Page().Title("FeatherLab's data log of this server start").Raw(path)
+                .Raw("Send it together with the server's own log of the same time.", Tone.Dim).Raw("It is at most a quarter of a minute behind.", Tone.Dim).Text(look);
             return true;
+        }
+
+        private static string NoLog
+        {
+            get { return "There is no data log: " + DataLog.Tell(Core.Settings).Text + "."; }
         }
 
         private static bool Mark(ArraySegment<string> arguments, ICommandSender sender, out string response)
@@ -100,13 +132,13 @@ namespace FeatherLab
             if (!HasPermission(sender, "ServerConsoleCommands", out response)) return false;
             if (DataLog.Path == null)
             {
-                response = "There is no data log: " + DataLog.Describe(Core.Settings) + ".";
+                response = NoLog;
                 return false;
             }
             string text = string.Join(" ", arguments.Array, arguments.Offset + 1, arguments.Count - 1).Trim();
             if (text.Length == 0)
             {
-                response = "Usage: featherlab mark <text>, for example: featherlab mark players say it lags";
+                response = "Say what to write, for example: featherlab mark players say it lags";
                 return false;
             }
             DataLog.Mark(text);
@@ -114,18 +146,20 @@ namespace FeatherLab
             return true;
         }
 
-        private static bool Set(ArraySegment<string> arguments, ICommandSender sender, out string response)
+        private static bool Set(ArraySegment<string> arguments, ICommandSender sender, Look look, out string response)
         {
             if (arguments.Count == 1)
             {
-                response = "Current settings (featherlab set <setting> <value> changes one until the next restart or config reload):\n" + LiveConfig.List(Core.Config);
+                var page = new Page().Title("FeatherLab's settings").Raw("\"featherlab set NAME VALUE\" changes one until the next restart.", Tone.Dim);
+                LiveConfig.Rows(page, Core.Config);
+                response = page.Text(look);
                 return true;
             }
             if (!HasPermission(sender, "ServerConfigs", out response)) return false;
             if (arguments.Count % 2 == 0)
             {
-                response = "Usage: featherlab set <setting> <value>, for example: featherlab set fast_player_updates false\n" +
-                           "Several at once: featherlab set <setting> <value> <setting> <value> ...";
+                response = "A setting and its value belong together, for example: featherlab set fast_player_updates false\n" +
+                           "Several at once: featherlab set NAME VALUE NAME VALUE ...";
                 return false;
             }
             // All of them or none, and in one go: nothing runs with only a part of them changed.

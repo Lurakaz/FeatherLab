@@ -86,33 +86,23 @@ namespace FeatherLab
             Merged = 0;
         }
 
-        /// <summary>"3 items and 1 body (old 4)", without a verb.</summary>
-        public string Removals()
+        /// <summary>"3 items and 1 body removed (old), 2 ammo boxes merged", "9 items removed (5 old, 4 over the limit)": only what there is.</summary>
+        public string Text()
         {
-            var why = new List<string>();
-            string[] names = { "sealed zones", "fallen out of the map", "old", "over the limit" };
-            for (int r = 0; r < 4; r++)
+            var what = new List<string>();
+            if (ItemTotal > 0) what.Add(Fmt.Count(ItemTotal, "item", "items"));
+            if (BodyTotal > 0) what.Add(Fmt.Count(BodyTotal, "body", "bodies"));
+            var parts = new List<string>();
+            if (what.Count > 0)
             {
-                int n = Items[r] + Bodies[r];
-                if (n > 0) why.Add(names[r] + " " + n.ToString(Fmt.C));
+                string[] names = { "in sealed zones", "fallen out of the map", "old", "over the limit" };
+                var why = new List<string>();
+                for (int r = 0; r < 4; r++)
+                    if (Items[r] + Bodies[r] > 0) why.Add((Items[r] + Bodies[r] == ItemTotal + BodyTotal ? "" : (Items[r] + Bodies[r]).ToString("N0", Fmt.C) + " ") + names[r]);
+                parts.Add(string.Join(" and ", what.ToArray()) + " removed (" + string.Join(", ", why.ToArray()) + ")");
             }
-            return Fmt.Count(ItemTotal, "item", "items") + " and " + Fmt.Count(BodyTotal, "body", "bodies") +
-                   (why.Count > 0 ? " (" + string.Join(", ", why.ToArray()) + ")" : "");
-        }
-
-        /// <summary>"merged 2 ammo boxes into others".</summary>
-        public string Merges()
-        {
-            return "merged " + Fmt.Count(Merged, "ammo box", "ammo boxes") + " into others";
-        }
-
-        /// <summary>"removed 3 items and 1 body (old 4); merged 2 ammo boxes into others" (only the parts there are).</summary>
-        public string Describe()
-        {
-            bool removed = ItemTotal + BodyTotal > 0;
-            if (removed && Merged > 0) return "removed " + Removals() + "; " + Merges();
-            if (Merged > 0) return Merges();
-            return "removed " + Removals();
+            if (Merged > 0) parts.Add(Fmt.Count(Merged, "ammo box", "ammo boxes") + " merged");
+            return string.Join(", ", parts.ToArray());
         }
     }
 
@@ -181,6 +171,9 @@ namespace FeatherLab
         private int _itemKinds, _bodyKinds, _itemExcess, _bodyExcess;
         private double _scanStart, _nextScan;
         private bool _force;
+
+        /// <summary>An admin has asked for a pass; the one that runs now is it, and he waits for what comes of it.</summary>
+        private bool _asked, _answers;
         private Settings _s;
         private bool _itemRule, _bodyRule, _merge;
         private float _lowestRoomY = float.NaN;
@@ -221,7 +214,7 @@ namespace FeatherLab
         /// <summary>Starts a pass on the next frame (the sweep command).</summary>
         public void RequestPass()
         {
-            _force = true;
+            _force = _asked = true;
         }
 
         /// <summary>Forgets everything about the current round (round start, restart, waiting for players).</summary>
@@ -238,7 +231,7 @@ namespace FeatherLab
             _bodyCands.Clear();
             _ammo.Clear();
             _nextScan = 0;
-            _force = false;
+            _force = _asked = _answers = false;
             _lowestRoomY = float.NaN;
             _lowestRoomTried = false;
             _tracking = false;
@@ -254,7 +247,7 @@ namespace FeatherLab
             if (!World.RoundInProgress())
             {
                 if (_tracking) Reset();
-                _force = false;
+                _force = _asked = false;
                 return;
             }
             if (behind && _postponed < MaxPostponedFrames)
@@ -267,10 +260,9 @@ namespace FeatherLab
             double now = Clock.Now;
             if (_phase == Phase.Idle)
             {
-                bool anyRule = settings.SealedZones || settings.FallenItems || settings.Bodies.Enabled || settings.Items.Active;
-                if (!anyRule)
+                if (!settings.CleansAnything)
                 {
-                    _force = false;
+                    _force = _asked = false;
                     return;
                 }
                 if (_delayFirst)
@@ -303,6 +295,10 @@ namespace FeatherLab
             _bodyRule = s.Bodies.Enabled && allowed;
             _merge = _itemRule && !s.DryRun && s.Items.MergeDistance > 0 && !_mergeBroken;
             _force = false;
+            _answers = _asked;
+            _asked = false;
+            // What was removed before is not part of the answer.
+            if (_answers) FlushLog(now, true, false);
             _tracking = true;
             _scanStart = now;
             _phase = Phase.Scan;
@@ -652,7 +648,9 @@ namespace FeatherLab
             _phase = Phase.Idle;
             _nextScan = _scanStart + _s.ScanInterval;
             Passes++;
-            FlushLog(now, false);
+            if (_answers && !_unlogged.Any) Log.Info("Cleanup: there was nothing to remove.");
+            FlushLog(now, _answers, _answers);
+            _answers = false;
         }
 
         public static bool IsFallen(float y, bool hadPreviousY, float previousY, float lowestRoomY)
@@ -768,7 +766,7 @@ namespace FeatherLab
         private void Count(Reason why, bool body, bool dry, bool merged)
         {
             // One console line covers either real removals or dry-run findings, never both.
-            if (_unlogged.Any && _unloggedDry != dry) FlushLog(Clock.Now, true);
+            if (_unlogged.Any && _unloggedDry != dry) FlushLog(Clock.Now, true, false);
             CleanupCounts round = dry ? WouldRemove : Removed;
             if (merged)
             {
@@ -783,17 +781,17 @@ namespace FeatherLab
             _unloggedDry = dry;
         }
 
-        /// <summary>Writes what was removed since the last line, at most once a minute (or now, when forced).</summary>
-        public void FlushLog(double now, bool force)
+        /// <summary>Seconds between two lines about it in the console.</summary>
+        internal const double LogEvery = 300;
+
+        /// <summary>Writes what was removed since the last line, every five minutes (or now, when forced).</summary>
+        /// <param name="answer">Somebody asked for it: he gets it even when log_cleanup is off.</param>
+        public void FlushLog(double now, bool force, bool answer)
         {
             if (!_unlogged.Any) return;
-            if (!force && now - _lastLog < 60) return;
+            if (!force && now - _lastLog < LogEvery) return;
             Settings s = _s ?? Core.Settings;
-            if (s.LogCleanup)
-            {
-                string text = _unloggedDry ? "Dry run, nothing removed. Would have removed " + _unlogged.Removals() : _unlogged.Describe();
-                Log.Info(char.ToUpperInvariant(text[0]) + text.Substring(1) + ".");
-            }
+            if (s.LogCleanup || answer) Log.Info((_unloggedDry ? "Dry run, nothing removed. A cleanup would do this: " : "Cleanup: ") + _unlogged.Text() + ".");
             _unlogged.Clear();
             _lastLog = now;
         }

@@ -466,8 +466,8 @@ namespace FeatherLab
             MadeMoving = 0;
         }
 
-        /// <summary>For the status command.</summary>
-        public string Describe(Settings s)
+        /// <summary>Null: there are no toys and there were none.</summary>
+        public Part? Tell(Settings s)
         {
             int all = 0, isStatic = 0;
             foreach (AdminToy t in AdminToy.List)
@@ -476,15 +476,14 @@ namespace FeatherLab
                 all++;
                 if (t.IsStatic) isStatic++;
             }
-            string text = all == 0 ? "none" : all.ToString(Fmt.C) + ", " + isStatic.ToString(Fmt.C) + " of them static";
-            if (_broken) return text + " (static_toys_after_seconds is off until the next restart: the toys could not be read)";
-            if (s.StaticToysAfter <= 0)
-                return text + (all > isStatic ? " (static_toys_after_seconds is 0, so toys that stand still stay non-static)" : "");
-            if (all == 0 && MadeMoving == 0) return text;
-            text += " (" + Ours.ToString(Fmt.C) + " made static by FeatherLab";
-            if (MadeMoving > 0) text += "; made non-static again because they moved: " + MadeMoving.ToString(Fmt.C) + " this round";
-            if (Resting > 0) text += "; " + Resting.ToString(Fmt.C) + " static ones switched off on the server";
-            return text + ")";
+            string text = all == 0 ? "none" : all.ToString("N0", Fmt.C) + ", " + isStatic.ToString("N0", Fmt.C) + " of them static";
+            if (_broken) return Part.Broken(text + "; they could not be read, so static_toys_after_seconds is off until the next restart");
+            if (s.StaticToysAfter <= 0) return all > isStatic ? new Part { State = Part.Kind.Off, Text = text + " (static_toys_after_seconds is 0, so FeatherLab makes none static)" } : (Part?)null;
+            if (all == 0 && MadeMoving == 0) return null;
+            text += ", " + Ours.ToString("N0", Fmt.C) + " by FeatherLab";
+            if (MadeMoving > 0) text += "; " + Fmt.Count(MadeMoving, "one", "ones") + " moved again this round";
+            if (Resting > 0) text += "; " + Resting.ToString("N0", Fmt.C) + " static ones rest on the server";
+            return Part.Works(text);
         }
 
         private void Fail(Exception e)

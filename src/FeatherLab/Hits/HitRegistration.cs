@@ -305,20 +305,12 @@ namespace FeatherLab.Hits
 
         // ---- status --------------------------------------------------------------------------------------------------------------
 
-        public static string Describe(Settings s)
+        public static Part Tell(Settings s)
         {
-            if (!s.HitRegistration) return "the game's own (hit_registration is off)";
-            if (Core.HitsHeldBack) return "the game's own until the next restart (the server was flagged transparent at startup)";
-            if (!_on) return "the game's own (" + (_why ?? "not started yet") + ")";
-            return "FeatherLab's. This round: " + HitStats.Text(HitStats.Sum());
-        }
-
-        /// <summary>The lines under it; null when there is nothing to say.</summary>
-        public static string Fairness()
-        {
-            if (!_on) return null;
-            Tally t = HitStats.Sum();
-            return t.Shots == 0 ? null : HitStats.Fairness(t);
+            if (!s.HitRegistration) return Part.Off("hit_registration is off");
+            if (Core.HitsHeldBack) return new Part { State = Part.Kind.Off, Text = "off until the next restart, because it was off when the server started" };
+            if (!_on) return _why == null ? Part.Waits("not started yet") : Part.Broken(_why);
+            return Part.Works(HitStats.Text(HitStats.Sum()));
         }
     }
 }

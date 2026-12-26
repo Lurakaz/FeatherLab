@@ -23,7 +23,7 @@ for v in 14 15; do
   cs -target:library -out:$d/$G.dll $U -r:$d/Mirror.dll fake/Game.cs
   sed -E "s/#.*//; s/^GAME /$G /" game.txt | awk 'NF>=3' > $d/graft.txt; mono "$OUT/tools/graft.exe" $d "$real" $d/graft.txt; cp "$HARMONY" $d/0Harmony.dll
   R="$U -r:$d/Mirror.dll -r:$d/$G.dll"
-  cs -target:library -out:$d/FeatherLab.dll -define:SL$v $R -r:$OUT/stub/0Harmony.dll $SRC/Hits/*.cs $SRC/Infrastructure.cs $SRC/GameCode.cs $SRC/Patches.cs $SRC/ShotQueue.cs $SRC/FrameClock.cs Shim.cs
+  cs -target:library -out:$d/FeatherLab.dll -define:SL$v $R -r:$OUT/stub/0Harmony.dll $SRC/Hits/*.cs $SRC/Infrastructure.cs $SRC/Page.cs $SRC/GameCode.cs $SRC/Patches.cs $SRC/ShotQueue.cs $SRC/FrameClock.cs Shim.cs
   R="$R -r:$d/FeatherLab.dll"; range="range/Body.cs range/Range.cs"
   cs -target:exe -out:$d/range.exe -define:SL$v $R $range range/Main.cs
   cs -target:exe -out:$d/fair.exe -define:SL$v $R $range range/Fair.cs

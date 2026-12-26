@@ -1,5 +1,33 @@
 # Changelog
 
+## 1.2.0
+
+**A new answer** to `featherlab`, in the server console and in Remote Admin
+- Short, in two columns and in colors: how the server runs, what happened in this round, what FeatherLab does. Everything else is in `featherlab details`.
+- `featherlab slow` lists the round's slow frames and what each went to: much to do, a garbage collection, the disk, or a machine that had no processor
+  free for the server (Linux). If the machine holds the server back, `featherlab` says so, and what helps.
+- `featherlab hits` shows the round's shots by the shooters' ping, `featherlab help` all commands.
+- The round report and every message in the console are shorter and in plain words.
+
+**Less work for the server**
+- Doors that stand still and SCP-079's cameras no longer run a script in every frame, about 500 of them. A door that is opened has its script back in the
+  same frame. Setting: `rest_idle_scripts`.
+- FeatherLab's own look at far items takes a third of the time it took, and that at doors is shorter too.
+
+**Freeze log** (new, on by default)
+- If the server's main thread ever hangs, FeatherLab writes down why, as far as that can be known, before LocalAdmin restarts the server: the part of the
+  frame it hangs in, whether it works or waits, what happened last, the code it hangs in, and whether that is a plugin's. In the server console and the
+  data log. No names, SteamIDs or IP addresses. Setting: `freeze_log`.
+
+**Fixed**
+- The number of shots "not counted because of cover" was far too high: it had shots in it that would have missed anyway. No shot was judged wrongly.
+- Unity's worker threads could be reduced by chance, on a measurement that did not prove anything. Now only when it is certain that the server does as well.
+- FeatherLab no longer claims a gain that is smaller than what its measurement can tell.
+- The cleanup wrote a line like "Removed 0 items and 1 body" every minute. Now it writes one at most every five minutes, with nothing in it that did
+  not happen, and `featherlab sweep` is told what came of that cleanup alone.
+- If the server dies, the last seconds before it are no longer missing in the data log, and the figures for the frame's parts are those of the whole
+  minute instead of its last second.
+
 ## 1.1.0
 
 **Hit registration** (new, on by default, needs Harmony, changes gameplay)

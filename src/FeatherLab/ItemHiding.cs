@@ -84,6 +84,13 @@ namespace FeatherLab
             public Kind Kind;
             /// <summary>Connection ids FeatherLab took out of the item's observers in its last decision (null = none yet).</summary>
             public HashSet<int> HiddenFrom;
+
+            /// <summary>The same as one bit per player (<see cref="View.Slot"/>), as long as <see cref="Layout"/> is the current one; 0 is never current.</summary>
+            public ulong Mask;
+            public int Layout;
+
+            /// <summary>Where it lay at the last pass, a quarter of a second ago at most.</summary>
+            public Vector3 Pos;
         }
 
         private sealed class View
@@ -94,6 +101,9 @@ namespace FeatherLab
             public float Fog;
             public bool Grew, Fresh;
             public int Stamp;
+
+            /// <summary>The player's place in the arrays the pass over all items goes by; -1: there are more than 64 of them.</summary>
+            public int Slot = -1;
         }
 
         private readonly Dictionary<NetworkIdentity, Entry> _entries = new Dictionary<NetworkIdentity, Entry>(RefEq<NetworkIdentity>.Instance);
@@ -104,6 +114,15 @@ namespace FeatherLab
         private readonly List<int> _gone = new List<int>();
         private readonly HashSet<ItemType> _never = new HashSet<ItemType>();
         private int _idx, _stamp;
+
+        // The players with a body as the pass over all items needs them: their places in plain arrays, and the squares of the distances
+        // at which an item is shown to them again and hidden from them (for the two kinds of items).
+        private const int Slots = 64;
+        private readonly View[] _slots = new View[Slots];
+        private readonly float[] _x = new float[Slots], _y = new float[Slots], _z = new float[Slots];
+        private readonly float[][] _show = { new float[Slots], new float[Slots] }, _hide = { new float[Slots], new float[Slots] };
+        private int _top, _unplaced, _layout = 1;
+        private uint _passes;
         private double _nextPass, _nextPurge;
         private Settings _settings;
 
@@ -178,7 +197,7 @@ namespace FeatherLab
                 // Where players were is forgotten, so a game that is ready again before FeatherLab looks again gets every item.
                 if (NetworkServer.isLoadingScene)
                 {
-                    _views.Clear();
+                    LeaveAll();
                     return;
                 }
                 bool pass = _idx >= _snap.Count && now >= _nextPass;
@@ -346,7 +365,7 @@ namespace FeatherLab
             }
             _work.Clear();
             _entries.Clear();
-            _views.Clear();
+            LeaveAll();
             _snap.Clear();
             _idx = 0;
             if (_aoi != null) Detach(_aoi);
@@ -372,8 +391,10 @@ namespace FeatherLab
                 View v;
                 if (!_views.TryGetValue(conn.connectionId, out v) || !ReferenceEquals(v.Conn, conn))
                 {
+                    if (v != null) Leave(v);
                     v = new View { Conn = conn, ConnId = conn.connectionId, Fresh = true };
                     _views[conn.connectionId] = v;
+                    Enter(v);
                 }
                 v.Stamp = _stamp;
                 Transform camera = p.Camera;
@@ -390,11 +411,109 @@ namespace FeatherLab
                     v.Fresh = false;
                     v.Checked = v.Pos;
                 }
+                if (v.Slot >= 0) Place(v);
             }
             _gone.Clear();
             foreach (KeyValuePair<int, View> kv in _views)
                 if (kv.Value.Stamp != _stamp) _gone.Add(kv.Key);
-            for (int i = 0; i < _gone.Count; i++) _views.Remove(_gone[i]);
+            for (int i = 0; i < _gone.Count; i++)
+            {
+                Leave(_views[_gone[i]]);
+                _views.Remove(_gone[i]);
+            }
+        }
+
+        private void Enter(View v)
+        {
+            for (int i = 0; i < Slots; i++)
+            {
+                if (_slots[i] != null) continue;
+                _slots[i] = v;
+                v.Slot = i;
+                if (i >= _top) _top = i + 1;
+                return;
+            }
+            _unplaced++;
+        }
+
+        private void Leave(View v)
+        {
+            // Every item's bits are put together anew: this place may soon be somebody else's.
+            _layout++;
+            if (v.Slot < 0)
+            {
+                _unplaced--;
+                return;
+            }
+            _slots[v.Slot] = null;
+            while (_top > 0 && _slots[_top - 1] == null) _top--;
+        }
+
+        private void LeaveAll()
+        {
+            _views.Clear();
+            Array.Clear(_slots, 0, Slots);
+            _top = _unplaced = 0;
+            _layout++;
+        }
+
+        private void Place(View v)
+        {
+            int i = v.Slot;
+            _x[i] = v.Pos.x;
+            _y[i] = v.Pos.y;
+            _z[i] = v.Pos.z;
+            for (int light = 0; light < 2; light++)
+            {
+                float reach = float.IsPositiveInfinity(v.Fog) ? LevelHeight0 : v.Fog, extra = light == 1 ? LightExtra : 0f, show = reach + extra + ShowMargin, hide = reach + extra + HideMargin;
+                // On the surface (15.0) only the height counts: such a player's squares are negative.
+                _show[light][i] = float.IsPositiveInfinity(v.Fog) ? -show * show : show * show;
+                _hide[light][i] = float.IsPositiveInfinity(v.Fog) ? -hide * hide : hide * hide;
+            }
+        }
+
+#if SL15
+        private const float LevelHeight0 = LevelHeight;
+#else
+        private const float LevelHeight0 = 0f;
+#endif
+
+        /// <summary>
+        /// Whether anything about an item can have changed: the same question as <see cref="NeedsRebuild"/> for the usual case, an item that is
+        /// hidden from the ones it should be hidden from. It is asked four times a second for every item and player, so it looks at nothing but
+        /// numbers in a row. Yes means: ask properly.
+        /// </summary>
+        private bool Maybe(Entry e, Vector3 pos)
+        {
+            if (_unplaced > 0 || e.Layout != _layout && !Remask(e)) return true;
+            float[] show = _show[e.Kind == Kind.Light ? 1 : 0], hide = _hide[e.Kind == Kind.Light ? 1 : 0];
+            ulong mask = e.Mask;
+            for (int i = 0; i < _top; i++, mask >>= 1)
+            {
+                if (_slots[i] == null) continue;
+                bool hidden = (mask & 1) != 0;
+                float dx = pos.x - _x[i], dy = pos.y - _y[i], dz = pos.z - _z[i], limit = hidden ? show[i] : hide[i], d2 = dy * dy;
+                if (limit < 0) limit = -limit;
+                else d2 += dx * dx + dz * dz;
+                if (hidden ? !(d2 >= limit) : d2 > limit) return true;
+            }
+            return false;
+        }
+
+        /// <summary>False when it is hidden from somebody who is not among the players with a body any more.</summary>
+        private bool Remask(Entry e)
+        {
+            ulong mask = 0;
+            if (e.HiddenFrom != null)
+                foreach (int c in e.HiddenFrom)
+                {
+                    View v;
+                    if (!_views.TryGetValue(c, out v) || v.Slot < 0) return false;
+                    mask |= 1UL << v.Slot;
+                }
+            e.Mask = mask;
+            e.Layout = _layout;
+            return true;
         }
 
         private static void ResolveNames()
@@ -577,6 +696,7 @@ namespace FeatherLab
                 Entry e = EntryOf(identity, null);
                 if (e.Kind == Kind.NotPickup) return;
                 HashSet<int> hidden = e.HiddenFrom;
+                e.Layout = 0;
                 if (!Hideable(e.Kind) || _views.Count == 0)
                 {
                     if (hidden != null) hidden.Clear();
@@ -617,12 +737,22 @@ namespace FeatherLab
             try
             {
                 View v;
-                if (!ViewOf(conn, out v)) return false;
-                Entry e = EntryOf(identity, null);
-                if (!Hideable(e.Kind) || !Hide(e.Kind, v, identity.transform.position, false)) return false;
-                if (e.HiddenFrom == null) e.HiddenFrom = new HashSet<int>();
-                e.HiddenFrom.Add(conn.connectionId);
-                return true;
+                Entry e;
+                if (ViewOf(conn, out v))
+                {
+                    e = EntryOf(identity, null);
+                    if (Hideable(e.Kind) && Hide(e.Kind, v, identity.transform.position, false))
+                    {
+                        if (e.HiddenFrom == null) e.HiddenFrom = new HashSet<int>();
+                        e.HiddenFrom.Add(conn.connectionId);
+                        e.Layout = 0;
+                        return true;
+                    }
+                }
+                else if (!_entries.TryGetValue(identity, out e)) return false;
+                // He gets it now, so it is not hidden from him any more (his game was not ready for a while: a change of scene).
+                if (e.HiddenFrom != null && e.HiddenFrom.Remove(conn.connectionId)) e.Layout = 0;
+                return false;
             }
             catch (Exception ex)
             {
@@ -658,16 +788,26 @@ namespace FeatherLab
                 // Mirror's default path only adds players when asked to initialize (and skips those already observing).
                 initialize = anyHidden;
                 if (anyHidden) hidden.Clear();
+                e.Layout = 0;
                 return initialize;
             }
             if (id.visible == Visibility.ForceHidden)
             {
                 // Hidden from everyone by its own plugin: nothing of FeatherLab's to keep track of.
                 if (anyHidden) hidden.Clear();
+                e.Layout = 0;
                 return false;
             }
             if (!Hideable(e.Kind)) return anyHidden;
-            Vector3 pos = id.transform.position;
+            Vector3 pos = e.Pos = id.transform.position;
+            // Every 16th time (4 seconds) it is asked properly all the same: another plugin may have shown the item to somebody by itself.
+            if ((id.netId + _passes & 15) != 0 && !Maybe(e, pos)) return false;
+            return Changed(id, e, pos);
+        }
+
+        /// <summary>The question itself: see <see cref="NeedsRebuild"/>.</summary>
+        private bool Changed(NetworkIdentity id, Entry e, Vector3 pos)
+        {
             if (_views.Count > 0)
             {
                 foreach (KeyValuePair<int, NetworkConnectionToClient> o in id.observers)
@@ -676,9 +816,9 @@ namespace FeatherLab
                     if (_views.TryGetValue(o.Key, out v) && ReferenceEquals(v.Conn, o.Value) && Hide(e.Kind, v, pos, true)) return true;
                 }
             }
-            if (anyHidden)
+            if (e.HiddenFrom != null)
             {
-                foreach (int c in hidden)
+                foreach (int c in e.HiddenFrom)
                 {
                     View v;
                     if (!_views.TryGetValue(c, out v) || !Hide(e.Kind, v, pos, false)) return true;
@@ -705,15 +845,25 @@ namespace FeatherLab
                 v.Checked = v.Pos;
                 _work.Clear();
                 _enumerating = true;
+                // Whatever lay further than this from him at the last pass has not come near enough since.
+                float far = v.Fog + LightExtra + ShowMargin + 5f, far2 = far * far;
                 try
                 {
                     foreach (KeyValuePair<NetworkIdentity, Entry> en in _entries)
                     {
-                        HashSet<int> h = en.Value.HiddenFrom;
-                        if (h == null || h.Count == 0 || !h.Contains(v.ConnId)) continue;
+                        Entry e = en.Value;
+                        HashSet<int> h = e.HiddenFrom;
+                        if (h == null || h.Count == 0) continue;
+                        if (v.Slot >= 0 && e.Layout == _layout)
+                        {
+                            if ((e.Mask >> v.Slot & 1) == 0) continue;
+                            float dx = e.Pos.x - v.Pos.x, dy = e.Pos.y - v.Pos.y, dz = e.Pos.z - v.Pos.z;
+                            if (dx * dx + dy * dy + dz * dz > far2) continue;
+                        }
+                        else if (!h.Contains(v.ConnId)) continue;
                         NetworkIdentity id = en.Key;
                         if (!id) continue;
-                        if (!Hide(en.Value.Kind, v, id.transform.position, false)) _work.Add(id);
+                        if (!Hide(e.Kind, v, id.transform.position, false)) _work.Add(id);
                     }
                 }
                 finally
@@ -731,6 +881,7 @@ namespace FeatherLab
             {
                 if (now < _nextPass) return;
                 _nextPass = now + PassInterval;
+                _passes++;
                 _snap.Clear();
                 _idx = 0;
                 foreach (Pickup p in Pickup.List) _snap.Add(p);
@@ -777,13 +928,22 @@ namespace FeatherLab
 
         // ---- status -----------------------------------------------------------------------------------------------------
 
-        public string Describe(Settings s)
+        public Part Tell(Settings s)
         {
-            if (!s.HideItems) return "off";
-            if (_broken) return "off until the next restart (it failed, see the console)";
-            if (_gaveUp) return "off until the next restart (" + (_why ?? "something else took over the server's network visibility") + ")";
-            if (!_installed) return _warnedForeign ? "not used: another plugin manages the server's network visibility" : "waiting for the first player in the round";
-            int items = 0, copies = 0;
+            if (!s.HideItems) return Part.Off("hide_items_beyond_fog is off");
+            if (_broken) return Part.Broken("it failed and is off until the next restart, see the console");
+            if (_gaveUp) return Part.Broken((_why ?? "something else took over the server's network visibility") + "; it is off until the next restart");
+            if (!_installed) return _warnedForeign ? Part.Broken("another plugin manages what players are sent") : Part.Waits("waiting for the first player in the round");
+            int items, copies;
+            CountHidden(out items, out copies);
+            return Part.Works(Fmt.Count(items, "item", "items") + " beyond the fog left out, " + Fmt.Count(copies, "copy", "copies") + " on " + Fmt.Count(_views.Count, "game", "games"));
+        }
+
+        /// <summary>Items at least one player is not sent now, and how many copies that saves on players' games.</summary>
+        public void CountHidden(out int items, out int copies)
+        {
+            items = copies = 0;
+            if (!_installed) return;
             foreach (KeyValuePair<NetworkIdentity, Entry> kv in _entries)
             {
                 HashSet<int> h = kv.Value.HiddenFrom;
@@ -791,8 +951,6 @@ namespace FeatherLab
                 items++;
                 copies += h.Count;
             }
-            return "on: " + Fmt.Count(items, "item is", "items are") + " hidden from at least one player (" + Fmt.Count(copies, "copy", "copies") +
-                   " not kept by players' games), " + Fmt.Count(_views.Count, "player gets", "players get") + " items hidden";
         }
     }
 

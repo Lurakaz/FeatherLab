@@ -512,6 +512,26 @@ namespace FeatherLab
             return float.IsInfinity(min) ? float.NaN : min;
         }
 
+        /// <summary>The players' pings, the lowest first (ms). They are read into the list.</summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        public static void Pings(List<double> into)
+        {
+            into.Clear();
+            foreach (KeyValuePair<int, NetworkConnectionToClient> kv in NetworkServer.connections)
+                if (kv.Value != null && kv.Value.isReady && kv.Key != 0) into.Add(kv.Value.rtt * 1000);
+            into.Sort();
+        }
+
+        /// <summary>"ping 28 to 143 ms, half of them up to 51 ms", or null without players.</summary>
+        public static string Pings()
+        {
+            var pings = new List<double>();
+            Pings(pings);
+            if (pings.Count == 0) return null;
+            string text = "ping " + Fmt.F(pings[0], "0");
+            return pings.Count == 1 ? text + " ms" : text + " to " + Fmt.F(pings[pings.Count - 1], "0") + " ms" + (pings.Count < 4 ? "" : ", half of them up to " + Fmt.F(pings[(pings.Count - 1) / 2], "0") + " ms");
+        }
+
         public static int PlayerCount()
         {
             return Safe.Get("player count", () => Server.PlayerCount, 0);

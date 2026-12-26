@@ -13,7 +13,9 @@ using LabApi.Events.Handlers;
 using LabApi.Loader;
 using LabApi.Loader.Features.Plugins;
 using Mirror;
+using Unity.Jobs.LowLevel.Unsafe;
 using UnityEngine;
+using UnityEngine.Scripting;
 
 namespace FeatherLab
 {
@@ -47,12 +49,7 @@ namespace FeatherLab
 
         private const string Pattern = "FeatherLab_*.log";
 
-#if SL15
-        private const string BuiltFor = "15.0";
-#else
-        private const string BuiltFor = "14.2";
-#endif
-
+        /// <summary>The lines that are not written yet. Whoever adds to them or takes them holds a lock on them: <see cref="Now"/> comes from another thread.</summary>
         private static readonly StringBuilder Text = new StringBuilder(8192);
         private static readonly UTF8Encoding Utf8 = new UTF8Encoding(false);
 
@@ -61,6 +58,9 @@ namespace FeatherLab
         private static int _part;
         private static double _nextWrite, _nextLine, _nextAsk, _nextStatus, _lastSlow = double.NegativeInfinity;
         private static int _slowSkipped, _shotsLeft;
+
+        /// <summary>Held while something is written to the file.</summary>
+        private static readonly object Disk = new object();
 
         // The writing thread's own: only one write at a time.
         private static volatile bool _writing;
@@ -109,7 +109,7 @@ namespace FeatherLab
             _nextStatus = 0;
             _shotsLeft = ShotsPerMinute;
             _on = true;
-            Header();
+            lock (Text) Header();
             Safe.Run("data log events", () => Listen(true));
             Safe.Run("data log errors", () => Application.logMessageReceivedThreaded += OnMessage);
         }
@@ -122,8 +122,8 @@ namespace FeatherLab
             Safe.Run("data log errors", () => Application.logMessageReceivedThreaded -= OnMessage);
             Safe.Run("data log events", () => Listen(false));
             for (int i = 0; _writing && i < 200; i++) Thread.Sleep(5);
-            if (!_writing && Text.Length > 0) Write(Take());
-            Text.Length = 0;
+            string last = Take();
+            if (!_writing && last.Length > 0) Write(last);
             lock (Errors) Errors.Clear();
         }
 
@@ -158,16 +158,24 @@ namespace FeatherLab
 
         private static string Take()
         {
-            string text = Text.ToString();
-            Text.Length = 0;
-            return text;
+            lock (Text)
+            {
+                string text = Text.ToString();
+                Text.Length = 0;
+                return text;
+            }
         }
 
         private static void Write(object text)
         {
+            lock (Disk) Append((string)text);
+            _writing = false;
+        }
+
+        private static void Append(string lines)
+        {
             try
             {
-                var lines = (string)text;
                 if (_size > 0 && _size + lines.Length > MaxFile)
                 {
                     _part++;
@@ -180,13 +188,43 @@ namespace FeatherLab
             {
                 _failed = e;
             }
-            _writing = false;
+        }
+
+        /// <summary>
+        /// Lines that must be on the disk now, because the server may not live much longer, with everything before them. From any thread. It
+        /// waits for nobody longer than a moment: the main thread could hang while it holds the lines, and the disk could be what it hangs on.
+        /// </summary>
+        public static void Now(string what, List<string> lines)
+        {
+            if (!_on || _failed != null) return;
+            var own = new StringBuilder();
+            foreach (string line in lines) Begin(own, what).Append(' ').Append(line).Append('\n');
+            if (!System.Threading.Monitor.TryEnter(Disk, 2000)) return;
+            try
+            {
+                string before = "";
+                if (System.Threading.Monitor.TryEnter(Text, 500))
+                {
+                    try { before = Take(); }
+                    finally { System.Threading.Monitor.Exit(Text); }
+                }
+                Append(before + own);
+            }
+            finally
+            {
+                System.Threading.Monitor.Exit(Disk);
+            }
         }
 
         /// <summary>A new line: the time and what it is about.</summary>
         private static StringBuilder Line(string what)
         {
-            return Text.Append(DateTime.Now.ToString("HH:mm:ss", Fmt.C)).Append(' ').Append(what);
+            return Begin(Text, what);
+        }
+
+        private static StringBuilder Begin(StringBuilder sb, string what)
+        {
+            return sb.Append(DateTime.Now.ToString("HH:mm:ss", Fmt.C)).Append(' ').Append(what);
         }
 
         private static StringBuilder Add(this StringBuilder sb, string key, double value, string format = "0.#")
@@ -206,9 +244,9 @@ namespace FeatherLab
             DateTimeOffset now = DateTimeOffset.Now;
             Text.Append("# FeatherLab's data log. To have something looked at, send this file together with the server's own log of the same day.\n")
                 .Append("# No names, SteamIDs or IP addresses are in it. docs/DETAILS.md says what the lines mean.\n");
-            Line("start").Add("date", now.ToString("yyyy-MM-dd", Fmt.C)).Add("offset", now.ToString("zzz", Fmt.C)).Add("featherlab", Core.PluginVersion + "/" + BuiltFor)
+            Line("start").Add("date", now.ToString("yyyy-MM-dd", Fmt.C)).Add("offset", now.ToString("zzz", Fmt.C)).Add("featherlab", Core.PluginVersion + "/" + Core.BuiltFor)
                 .Add("game", Safe.Get("data log", GameVersion, null)).Add("labapi", Safe.Get("data log", ApiVersion, null)).Append('\n');
-            string machine = Safe.Get("data log", Machine, null);
+            string machine = Safe.Get("data log", Hardware, null);
             if (machine != null) Line("machine ").Append(machine).Append('\n');
             string plugins = Safe.Get("data log", Plugins, null);
             if (plugins != null) Line("plugins ").Append(plugins).Append('\n');
@@ -228,9 +266,10 @@ namespace FeatherLab
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private static string Machine()
+        private static string Hardware()
         {
-            return SystemInfo.processorType.Trim() + ", " + SystemInfo.processorCount.ToString(Fmt.C) + " threads, " + SystemInfo.systemMemorySize.ToString(Fmt.C) + " MB, " + SystemInfo.operatingSystem;
+            return SystemInfo.processorType.Trim() + ", " + SystemInfo.processorCount.ToString(Fmt.C) + " threads, " + SystemInfo.systemMemorySize.ToString(Fmt.C) + " MB, " + SystemInfo.operatingSystem +
+                   ", worker threads " + JobsUtility.JobWorkerCount.ToString(Fmt.C) + ", garbage collection " + (GarbageCollector.isIncremental ? "in slices" : "in one go") + (Machine.Tells ? "" : ", no word about waiting for a processor");
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
@@ -245,7 +284,9 @@ namespace FeatherLab
         /// <summary>The settings in use, at the start and after every change.</summary>
         public static void SettingsChanged(Settings s)
         {
-            if (_on) Line("settings ").Append(s.Describe()).Append('\n');
+            if (!_on) return;
+            string all = s.Describe();
+            lock (Text) Line("settings ").Append(all).Append('\n');
         }
 
         /// <summary>Something an admin wants to find again in the log ("featherlab mark").</summary>
@@ -255,7 +296,7 @@ namespace FeatherLab
             var clean = new StringBuilder();
             foreach (char c in text)
                 if (clean.Length < 120) clean.Append(char.IsControl(c) ? ' ' : c);
-            Line("mark ").Append(clean.ToString().Trim()).Append('\n');
+            lock (Text) Line("mark ").Append(clean.ToString().Trim()).Append('\n');
         }
 
         // ---- every frame ------------------------------------------------------------------------------------------------------------
@@ -272,7 +313,7 @@ namespace FeatherLab
             {
                 _nextLine = now + LineEvery;
                 _shotsLeft = ShotsPerMinute;
-                Minute(now);
+                lock (Text) Minute(now);
             }
             // In good time for the next line.
             if (now >= _nextAsk)
@@ -281,10 +322,12 @@ namespace FeatherLab
                 if (_nextAsk <= now) _nextAsk += LineEvery;
                 ThreadPool.QueueUserWorkItem(AskProcess);
             }
-            if (now < _nextWrite || _writing || Text.Length == 0) return;
+            if (now < _nextWrite || _writing) return;
+            string text = Take();
+            if (text.Length == 0) return;
             _nextWrite = now + WriteEvery;
             _writing = true;
-            ThreadPool.QueueUserWorkItem(Write, Take());
+            ThreadPool.QueueUserWorkItem(Write, text);
         }
 
         /// <summary>What happened on the server since the last frame.</summary>
@@ -300,19 +343,25 @@ namespace FeatherLab
                 else
                 {
                     _lastSlow = now;
-                    StringBuilder sb = Line("slow").Add("ms", f.Ms, "0");
-                    for (int i = 0; i < f.Parts.Length; i++) sb.Add(PartNames[i], f.Parts[i]);
-                    if (f.Gc) sb.Append(" gc=yes");
-                    if (_joined > 0) sb.Add("joined", _joined);
-                    if (_left > 0) sb.Add("left", _left);
-                    if (_roles > 0) sb.Add("roles", _roles);
-                    if (_waves > 0) sb.Add("waves", _waves);
-                    if (_explosions > 0) sb.Add("explosions", _explosions);
-                    sb.Add("players", Core.Monitor.LastPlayers).Add("objects", World.NetworkObjectCount()).Add("before", _slowSkipped).Append('\n');
+                    lock (Text) SlowLine(f);
                     _slowSkipped = 0;
                 }
             }
             _joined = _left = _roles = _waves = _explosions = 0;
+        }
+
+        private static void SlowLine(SlowFrame f)
+        {
+            StringBuilder sb = Line("slow").Add("ms", f.Ms, "0");
+            for (int i = 0; i < f.Parts.Length; i++) sb.Add(PartNames[i], f.Parts[i]);
+            if (f.Gc) sb.Append(" gc=yes");
+            sb.Add("ran", f.Ran, "0").Add("waited", f.Waited, "0").Add("why", f.Cause.ToString().ToLowerInvariant());
+            if (_joined > 0) sb.Add("joined", _joined);
+            if (_left > 0) sb.Add("left", _left);
+            if (_roles > 0) sb.Add("roles", _roles);
+            if (_waves > 0) sb.Add("waves", _waves);
+            if (_explosions > 0) sb.Add("explosions", _explosions);
+            sb.Add("players", Core.Monitor.LastPlayers).Add("objects", World.NetworkObjectCount()).Add("before", _slowSkipped).Append('\n');
         }
 
         private static readonly string[] PartNames = { "receiving", "physics", "scripts", "animation", "end" };
@@ -330,11 +379,15 @@ namespace FeatherLab
                 return;
             }
             Monitor m = Core.Monitor;
-            StringBuilder sb = Line("minute").Add("players", m.LastPlayers).Add("tps", f.AverageTps).Add("low", f.LowestSecondTps).Add("busy", f.WorkAverageMs, "0.0#").Add("parts", PartsOf(m)).Add("slowest", f.Slowest.Ms, "0")
-                .Add("over50", f.Over50).Add("gc", f.Gcs).Add("heap", m.LastHeapBytes / 1048576.0, "0").Add("receive", m.LastReceiveMs, "0.0#").Add("send", m.LastMirrorMs, "0.0#").Add("objects", m.LastNetworkObjects)
+            StringBuilder sb = Line("minute").Add("players", m.LastPlayers).Add("tps", f.AverageTps).Add("low", f.LowestSecondTps).Add("busy", f.WorkAverageMs, "0.0#").Add("parts", PartsOf(f)).Add("slowest", f.Slowest.Ms, "0")
+                .Add("over50", f.Over50).Add("why", f.Over50 == 0 ? null : string.Join("/", Array.ConvertAll(f.Causes, n => n.ToString(Fmt.C)))).Add("waited", f.WaitedMs, "0").Add("gc", f.Gcs).Add("gcms", f.GcFrames == 0 ? double.NaN : f.GcMs / f.GcFrames, "0")
+                .Add("heap", m.LastHeapBytes / 1048576.0, "0").Add("receive", m.LastReceiveMs, "0.0#").Add("send", m.LastMirrorMs, "0.0#").Add("objects", m.LastNetworkObjects)
                 .Add("items", World.PickupCount()).Add("moving", World.MovingItemCount()).Add("bodies", World.RagdollCount()).Add("toys", World.ToyCount()).Add("own", m.LastOwnAvgMs, "0.0##");
             Usage used = _usage;
             if (used != null) sb.Add("cores", used.Cores, "0.0#").Add("memory", used.Memory, "0");
+            Machine.Seen seen = Machine.Now;
+            if (seen != null)
+                sb.Add("ghz", seen.Clock, "0.0#").Add("most", seen.Fastest, "0.0#").Add("governor", seen.Governor).Add("load", seen.Load).Add("limit", seen.Limit, "0.##").Add("held", Machine.HeldNow, "0").Add("stolen", 100 * Machine.StolenNow, "0.0");
             Safe.Run("data log pings", () => PingsOf(sb));
             Tally t = HitStats.Sum();
             if (t.Shots < _shotsBefore) _shotsBefore = _hitsBefore = 0;
@@ -345,12 +398,11 @@ namespace FeatherLab
             NewErrors();
         }
 
-        private static string PartsOf(Monitor m)
+        /// <summary>The parts of a frame (<see cref="FrameClock.Names"/>), on average over the minute (ms).</summary>
+        private static string PartsOf(PerfFigures f)
         {
-            if (!m.LastWorkWhole) return null;
-            var parts = new string[m.LastParts.Length];
-            for (int i = 0; i < parts.Length; i++) parts[i] = Fmt.F(m.LastParts[i], "0.0#");
-            return string.Join("/", parts);
+            int samples = f.WorkSamples - f.WorkPartSamples;
+            return samples <= 0 ? null : string.Join("/", Array.ConvertAll(f.PartSumsMs, sum => Fmt.F(sum / samples, "0.0#")));
         }
 
         /// <summary>The processor cores the whole server used since the last time it was asked, and its memory (MB).</summary>
@@ -385,11 +437,8 @@ namespace FeatherLab
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static void PingsOf(StringBuilder sb)
         {
-            Pings.Clear();
-            foreach (KeyValuePair<int, NetworkConnectionToClient> kv in NetworkServer.connections)
-                if (kv.Value != null && kv.Value.isReady && kv.Key != 0) Pings.Add(kv.Value.rtt * 1000);
+            World.Pings(Pings);
             if (Pings.Count == 0) return;
-            Pings.Sort();
             sb.Append(" ping=").Append(Fmt.F(Pings[0], "0")).Append('/').Append(Fmt.F(Pings[Pings.Count / 2], "0")).Append('/').Append(Fmt.F(Pings[Pings.Count * 9 / 10], "0")).Append('/').Append(Fmt.F(Pings[Pings.Count - 1], "0"));
         }
 
@@ -397,29 +446,49 @@ namespace FeatherLab
 
         public static void RoundStarted()
         {
-            if (_on) Line("round started").Append('\n');
+            if (!_on) return;
+            lock (Text) Line("round started").Append('\n');
         }
 
         public static void RoundEnded(double now)
         {
             if (!_on) return;
+            lock (Text) RoundLines(now);
+        }
+
+        private static void RoundLines(double now)
+        {
             Monitor m = Core.Monitor;
             PerfFigures f = m.Round;
             StringBuilder sb = Line("round over").Add("seconds", now - f.Start, "0").Add("players", f.MaxPlayers).Add("tps", f.AverageTps).Add("low", f.LowestSecondTps).Add("busy", f.WorkAverageMs, "0.0#")
                 .Add("slowest", f.Slowest.Ms, "0").Add("over50", f.Over50).Add("gc", f.Gcs).Add("heap", f.MaxHeapBytes / 1048576.0, "0").Add("own", m.OwnAverageMs, "0.0##").Add("removed", Core.Janitor.Removed.ItemTotal + "/" + Core.Janitor.Removed.BodyTotal)
                 .Append('\n');
+            string own = OwnWork.Log();
+            if (own.Length > 0) Line("own ").Append(own).Append('\n');
+            string ways = Core.Animation == null ? null : Safe.Get("data log", () => WaysOf(Core.Animation), null);
+            if (ways != null) Line("animation ").Append(ways).Append('\n');
             for (int i = 0; i < HitStats.ByPing.Length; i++)
                 if (HitStats.ByPing[i].Shots > 0) Shots(i, HitStats.ByPing[i]);
             AllErrors();
             if (now < _nextStatus) return;
             _nextStatus = now + StatusEvery;
-            foreach (string line in Report.Status().Split('\n')) Text.Append("| ").Append(line).Append('\n');
+            foreach (string line in Report.Overview().Text(Look.Plain).Split('\n')) Text.Append("| ").Append(line).Append('\n');
+            foreach (string line in Report.Details().Text(Look.Plain).Split('\n')) Text.Append("| ").Append(line).Append('\n');
+        }
+
+        private static string WaysOf(PlayerAnimation animation)
+        {
+#if SL15
+            return animation.TellWays(Core.Settings);
+#else
+            return null;
+#endif
         }
 
         /// <summary>The shots of the players with about the same ping. Lengths in cm, times in ms, "a/b" is how often and how much on average.</summary>
         private static void Shots(int group, Tally t)
         {
-            StringBuilder sb = Line("shots").Add("ping", (group == 0 ? "0" : Fmt.F(1000 * HitStats.Pings[group - 1], "0")) + (group == HitStats.Pings.Length ? "+" : "-" + Fmt.F(1000 * HitStats.Pings[group], "0")))
+            StringBuilder sb = Line("shots").Add("ping", HitStats.Group(group))
                 .Add("shots", t.Shots).Add("bullets", t.Bullets).Add("hits", t.Hits).Add("game", t.Game).Add("body", t.Saved[0]).Add("limbs", t.Saved[1]).Add("others", t.Saved[2]).Add("invisible", t.Saved[3]).Add("heads", t.Heads)
                 .Add("late", t.Late).Add("covered", t.Covered).Add("corners", t.Corners).Add("shooter", Often(t.Shooters, 100 * t.ShooterSum)).Add("target", Often(t.Targets, 100 * t.TargetSum));
             if (t.Hidden > 0) sb.Add("hidden", Often(t.Hidden, 1000 * t.HiddenSum) + "/" + Fmt.F(1000 * t.HiddenMost, "0"));
@@ -443,6 +512,11 @@ namespace FeatherLab
             string refused = Hits.Shot.Refused;
             if (Hits.Shot.Saved == null && refused == null && Hits.Shot.Hidden < 0.1 && Hits.Shot.Number % 25 != 0) return;
             _shotsLeft--;
+            lock (Text) ShotLine(refused);
+        }
+
+        private static void ShotLine(string refused)
+        {
             StringBuilder sb = Line("shot").Add("ping", 1000 * Hits.Shot.Ping, "0").Add("age", 1000 * Hits.Shot.Age, "0");
             if (Hits.Shot.Target != null) sb.Add("seen", 1000 * (Hits.Shot.Now - Hits.Shot.Seen), "0").Add("distance", Hits.Shot.Distance).Add("off", 100 * Hits.Shot.PictureOff, "0");
             if (Hits.Shot.ShooterOff > 0) sb.Add("shooter", 100 * Hits.Shot.ShooterOff, "0");
@@ -582,14 +656,21 @@ namespace FeatherLab
 
         // ---- status -----------------------------------------------------------------------------------------------------------------------------
 
-        public static string Describe(Settings s)
+        public static Part Tell(Settings s)
         {
-            if (_broken) return "off until the next restart (its file could not be written)";
-            if (!_on) return "off (data_log is off)";
-            // Without what comes before it: the whole path can have the name of the server's owner in it, and this goes into the log too.
-            string[] parts = _path.Split('/', '\\');
-            int from = Math.Max(0, parts.Length - 5);
-            return ".../" + string.Join("/", parts, from, parts.Length - from);
+            if (_broken) return Part.Broken("its file could not be written; it is off until the next restart");
+            return _on ? Part.Works(Short) : Part.Off("data_log is off");
+        }
+
+        /// <summary>Without what comes before it: the whole path can have the name of the server's owner in it, and this goes into the log too.</summary>
+        public static string Short
+        {
+            get
+            {
+                string[] parts = _path.Split('/', '\\');
+                int from = Math.Max(0, parts.Length - 5);
+                return ".../" + string.Join("/", parts, from, parts.Length - from);
+            }
         }
     }
 }

@@ -95,7 +95,8 @@ namespace LabApi.Events
     {
         readonly SortedDictionary<LabApi.Loader.Features.Plugins.Enums.LoadPriority, List<Delegate>> _handlers = new SortedDictionary<LabApi.Loader.Features.Plugins.Enums.LoadPriority, List<Delegate>>();
         internal SortedDictionary<LabApi.Loader.Features.Plugins.Enums.LoadPriority, List<Delegate>> SortedHandlers { get { return _handlers; } }
-        public int FakeCount { get { return _handlers.Values.Sum(l => l.Count); } }
+        /// <summary>Harness: how many listen, the freeze log and the others.</summary>
+        public int FakeCount(bool freeze) { return _handlers.Values.Sum(l => l.Count(d => freeze == (d.Method.DeclaringType.Name == "FreezeLog"))); }
         internal void Add(Delegate handler, LabApi.Loader.Features.Plugins.Enums.LoadPriority priority)
         {
             List<Delegate> l;
@@ -152,7 +153,8 @@ namespace LabApi.Events.Handlers
         public static LabEvent<PickupCreatedEventArgs> PickupCreated;
         public static LabEvent<WaveRespawnedEventArgs> WaveRespawned;
         public static LabEvent<ProjectileExplodedEventArgs> ProjectileExploded;
-        static int Count(LabEvent e) { return e == null ? 0 : e.FakeCount; }
+        public static LabEvent<CommandExecutingEventArgs> CommandExecuting;
+        static int Count(LabEvent e, bool freeze = false) { return e == null ? 0 : e.FakeCount(freeze); }
         internal static void Raise(LabEvent e) { if (e != null) e.Invoke(); }
         internal static void Raise<T>(LabEvent<T> e, T args) where T : EventArgs { if (e != null) e.Invoke(args); }
 #else
@@ -160,7 +162,8 @@ namespace LabApi.Events.Handlers
         public static event LabEventHandler<PickupCreatedEventArgs> PickupCreated;
         public static event LabEventHandler<WaveRespawnedEventArgs> WaveRespawned;
         public static event LabEventHandler<ProjectileExplodedEventArgs> ProjectileExploded;
-        static int Count(Delegate e) { return e == null ? 0 : e.GetInvocationList().Length; }
+        public static event LabEventHandler<CommandExecutingEventArgs> CommandExecuting;
+        static int Count(Delegate e, bool freeze = false) { return e == null ? 0 : e.GetInvocationList().Count(d => freeze == (d.Method.DeclaringType.Name == "FreezeLog")); }
         internal static void Raise(LabEventHandler e) { if (e != null) e(); }
         // As LabAPI: a handler that throws is caught and logged by LabAPI's event invoker.
         internal static void Raise<T>(LabEventHandler<T> e, T args) where T : EventArgs
@@ -176,6 +179,7 @@ namespace LabApi.Events.Handlers
         public static bool FakeBlastDoorsLocked;
         public static void OnBlastDoorChanging(BlastDoorChangingEventArgs ev) { ev.IsAllowed = !FakeBlastDoorsLocked; }
         public static void OnBlastDoorChanged(BlastDoorChangedEventArgs ev) { }
+        public static void OnDoorLockChanged(DoorLockChangedEventArgs ev) { }
         public static void RaiseWaitingForPlayers() { Raise(WaitingForPlayers); }
         public static void RaiseRoundRestarted() { Raise(RoundRestarted); }
         public static void RaiseRoundStarted() { Raise(RoundStarted); }
@@ -183,8 +187,10 @@ namespace LabApi.Events.Handlers
         public static void RaisePickupCreated(LabApi.Features.Wrappers.Pickup p) { Raise(PickupCreated, new PickupCreatedEventArgs(p)); }
         public static void RaiseWaveRespawned() { Raise(WaveRespawned, new WaveRespawnedEventArgs()); }
         public static void RaiseProjectileExploded() { Raise(ProjectileExploded, new ProjectileExplodedEventArgs()); }
-        /// <summary>Harness: what only the data log listens to.</summary>
+        public static void RaiseCommand(CommandSystem.ICommand command, params string[] typed) { Raise(CommandExecuting, new CommandExecutingEventArgs(command, new ArraySegment<string>(typed, 1, typed.Length - 1))); }
+        /// <summary>Harness: what only the data log listens to, and what the freeze log does.</summary>
         public static int LogSubscribers { get { return Count(WaveRespawned) + Count(ProjectileExploded); } }
+        public static int FreezeSubscribers { get { return Count(WaveRespawned, true) + Count(ProjectileExploded, true) + Count(CommandExecuting, true); } }
         public static int Subscribers { get { return Count(WaitingForPlayers) + Count(RoundRestarted) + Count(RoundStarted) + Count(PickupCreated); } }
     }
 
@@ -199,7 +205,7 @@ namespace LabApi.Events.Handlers
         public static LabEvent<PlayerValidatedVisibilityEventArgs> ValidatedVisibility;
         public static LabEvent<PlayerHurtEventArgs> Hurt;
         public static LabEvent<PlayerReceivingVoiceMessageEventArgs> ReceivingVoiceMessage;
-        static int Count(LabEvent e) { return e == null ? 0 : e.FakeCount; }
+        static int Count(LabEvent e, bool freeze = false) { return e == null ? 0 : e.FakeCount(freeze); }
 #else
         public static event LabEventHandler<PlayerDeathEventArgs> Death;
         public static event LabEventHandler<PlayerDroppedAmmoEventArgs> DroppedAmmo;
@@ -209,14 +215,15 @@ namespace LabApi.Events.Handlers
         public static event LabEventHandler<PlayerValidatedVisibilityEventArgs> ValidatedVisibility;
         public static event LabEventHandler<PlayerHurtEventArgs> Hurt;
         public static event LabEventHandler<PlayerReceivingVoiceMessageEventArgs> ReceivingVoiceMessage;
-        static int Count(Delegate e) { return e == null ? 0 : e.GetInvocationList().Length; }
+        static int Count(Delegate e, bool freeze = false) { return e == null ? 0 : e.GetInvocationList().Count(d => freeze == (d.Method.DeclaringType.Name == "FreezeLog")); }
 #endif
         public static void RaiseDeath(PlayerDeathEventArgs ev) { ServerEvents.Raise(Death, ev); }
         public static void RaiseDroppedAmmo(PlayerDroppedAmmoEventArgs ev) { ServerEvents.Raise(DroppedAmmo, ev); }
         public static void RaiseJoined(PlayerJoinedEventArgs ev) { ServerEvents.Raise(Joined, ev); }
         public static void RaiseLeft() { ServerEvents.Raise(Left, new PlayerLeftEventArgs()); }
-        public static void RaiseChangedRole() { ServerEvents.Raise(ChangedRole, new PlayerChangedRoleEventArgs()); }
+        public static void RaiseChangedRole(PlayerRoles.PlayerRoleBase to = null) { ServerEvents.Raise(ChangedRole, new PlayerChangedRoleEventArgs(to)); }
         public static int LogSubscribers { get { return Count(Left) + Count(ChangedRole); } }
+        public static int FreezeSubscribers { get { return Count(Death, true) + Count(Joined, true) + Count(Left, true) + Count(ChangedRole, true); } }
         public static int Visibilities;
         public static void OnValidatedVisibility(PlayerValidatedVisibilityEventArgs ev) { Visibilities++; ServerEvents.Raise(ValidatedVisibility, ev); }
         /// <summary>Harness: another plugin that decides about effects.</summary>
@@ -259,6 +266,13 @@ namespace LabApi.Loader
 namespace LabApi.Events.Arguments.ServerEvents
 {
     public class WaveRespawnedEventArgs : EventArgs { }
+    public class CommandExecutingEventArgs : EventArgs
+    {
+        public CommandExecutingEventArgs(CommandSystem.ICommand command, ArraySegment<string> arguments) { CommandFound = command != null; Command = command; Arguments = arguments; }
+        public bool CommandFound { get; private set; }
+        public CommandSystem.ICommand Command { get; set; }
+        public ArraySegment<string> Arguments { get; set; }
+    }
     public class ProjectileExplodedEventArgs : EventArgs { }
     public class PickupCreatedEventArgs : EventArgs
     {
@@ -273,6 +287,11 @@ namespace LabApi.Events.Arguments.ServerEvents
     {
         public BlastDoorChangingEventArgs(BlastDoor blastDoor, bool newState) { IsAllowed = true; }
         public virtual bool IsAllowed { get; set; }
+    }
+
+    public class DoorLockChangedEventArgs : EventArgs
+    {
+        public DoorLockChangedEventArgs(Interactables.Interobjects.DoorUtils.DoorVariant door, ushort prevLockReason, ushort activeLocks) { }
     }
 
     public class BlastDoorChangedEventArgs : EventArgs
@@ -312,7 +331,11 @@ namespace LabApi.Events.Arguments.PlayerEvents
     }
 
     public class PlayerLeftEventArgs : EventArgs { }
-    public class PlayerChangedRoleEventArgs : EventArgs { }
+    public class PlayerChangedRoleEventArgs : EventArgs
+    {
+        public PlayerChangedRoleEventArgs(PlayerRoles.PlayerRoleBase newRole) { NewRole = newRole; }
+        public PlayerRoles.PlayerRoleBase NewRole { get; private set; }
+    }
     public class PlayerJoinedEventArgs : EventArgs
     {
         public PlayerJoinedEventArgs(ReferenceHub hub) { }
@@ -362,6 +385,13 @@ namespace LabApi.Events.Arguments.PlayerEvents
 
 namespace LabApi.Features.Wrappers
 {
+    /// <summary>As LabAPI: a door is remembered when it is asked for, but only while its script is on.</summary>
+    public class Door
+    {
+        public static readonly List<Interactables.Interobjects.DoorUtils.DoorVariant> FakeAsked = new List<Interactables.Interobjects.DoorUtils.DoorVariant>();
+        public static Door Get(Interactables.Interobjects.DoorUtils.DoorVariant door) { if (door.isActiveAndEnabled && !FakeAsked.Contains(door)) FakeAsked.Add(door); return new Door(); }
+    }
+
     public class Pickup
     {
         public static readonly List<Pickup> All = new List<Pickup>();

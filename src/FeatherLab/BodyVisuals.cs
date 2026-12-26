@@ -187,13 +187,12 @@ namespace FeatherLab
             Bodies = Skins = 0;
         }
 
-        public string Describe(Settings s)
+        /// <summary>Null: there are none, or there is nothing to say that <see cref="ServerVisuals"/> has not said.</summary>
+        public Part? Tell(Settings s)
         {
-            if (_broken) return "left on (see the warning in the console)";
-            if (!s.SkipServerVisuals) return "left on (skip_server_visuals is off)";
-            if (_dedicated == false) return "left on (this is not a dedicated server)";
-            return "off for " + Fmt.Count(Bodies, "body", "bodies") +
-                   (Skins > 0 ? " (" + Fmt.Count(Skins, "skin", "skins") + " the server would otherwise work out in every frame)" : "");
+            if (_broken) return Part.Broken("see the warning in the console");
+            if (!s.SkipServerVisuals || _dedicated == false || Bodies == 0) return null;
+            return Part.Works("the server's own copies of " + Fmt.Count(Bodies, "body", "bodies") + " are invisible" + (Skins > 0 ? " (" + Fmt.Count(Skins, "skin", "skins") + ")" : ""));
         }
     }
 }

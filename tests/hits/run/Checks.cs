@@ -161,6 +161,9 @@ static class Checks
             else { Same(who, 0u, "not hit any more: " + when); Same(HitStats.Sum().Covered, 1, "and counted: " + when); Same(DataLog.Refused, "cover", "for the log: " + when); }
             Same(t.Fpc.Position, there, "he is where he was: " + when);
         }
+        // Counted is only what the limit took away: a shooter's game names the player nearest to the crosshair, seen or not.
+        { var s = Hide(300, out t, out open); HitStats.Reset(); Same(Who(s.Shoot(open + new Vector3(0, 3f, 0), t, open)), 0u, "over his head"); Same(HitStats.Sum().Covered, 0, "a shot that would have missed him has lost nothing"); Same(DataLog.Refused, null, "nor does the log say so"); }
+        { var s = Hide(400, out t, out open); Vector3 behind = new Vector3(2.4f, .94f, 10); HitStats.Reset(); Same(Who(s.Shoot(behind + new Vector3(0, .3f, 0), t, behind)), 0u, "through the wall"); Same(HitStats.Sum().Covered, 0, "a shot the wall would have stopped has lost nothing"); }
         // The setting, and the game itself: it still hits him after a quarter of a second.
         { Vector3 edge = new Vector3(1.7f, .94f, 10), aim = edge + new Vector3(-.1f, .3f, 0); var s = Hide(250, out t, out open); Same(Who(s.Shoot(aim, t, edge)), 0u, "250 ms are too long"); Plugin.Set("Cover=.4"); Same(Who(s.Shoot(aim, t, edge)), t.Hub.netId, "but not with 400"); Plugin.Set("Cover=.1"); s = Hide(150, out t, out open); Same(Who(s.Shoot(aim, t, edge)), 0u, "with 100, 150 ms are too long"); Plugin.Off(); s = Hide(250, out t, out open); Same(Who(s.Shoot(aim, t, edge)), t.Hub.netId, "the game hits him 250 ms behind the wall"); Plugin.On(); }
         // Late shots have the same limit, and so has the bullet that was meant for somebody else.
@@ -241,7 +244,7 @@ static class Checks
         foreach (string id in new[] { "com.cedmod.patch", "somebody" }) { other = new Harmony(id); other.Patch(bullet, null, new HarmonyMethod(typeof(Checks).GetMethod("Reads"))); Plugin.On(); Ok(HitRegistration.On, "a plugin that reads the bullets' result is no obstacle (" + id + ")"); Plugin.Off(); other.UnpatchAll(id); }
         MethodInfo box = typeof(MovementTracer).GetMethod("GenerateBounds"); foreach (MethodInfo m in new[] { bullet, box, typeof(ShotBacktrackData).GetMethod("ProcessShot") })
         {
-            other = new Harmony("somebody"); other.Patch(m, new HarmonyMethod(typeof(Checks).GetMethod("Event"))); Logger.Lines.Clear(); Plugin.On(); Ok(!HitRegistration.On && Logger.Lines.Count == 1 && Logger.Lines[0].Contains("another plugin (somebody) changes " + m.DeclaringType.Name + "." + m.Name), "a plugin that changes " + m.Name + " is left alone, and named"); Ok(Plugin.Status().Contains("the game's own (another plugin (somebody)"), "the status says so"); Plugin.Off(); other.UnpatchAll("somebody");
+            other = new Harmony("somebody"); other.Patch(m, new HarmonyMethod(typeof(Checks).GetMethod("Event"))); Logger.Lines.Clear(); Plugin.On(); Ok(!HitRegistration.On && Logger.Lines.Count == 1 && Logger.Lines[0].Contains("another plugin (somebody) changes " + m.DeclaringType.Name + "." + m.Name), "a plugin that changes " + m.Name + " is left alone, and named"); Ok(Plugin.Status().Contains("does not work: another plugin (somebody)"), "the status says so"); Plugin.Off(); other.UnpatchAll("somebody");
             Plugin.On(); Ok(HitRegistration.On, "without it FeatherLab starts"); other.Patch(m, new HarmonyMethod(typeof(Checks).GetMethod("Event"))); HitRegistration.Tick(1000); HitRegistration.Tick(1001); Ok(!HitRegistration.On, "one that comes later is noticed"); var left = Harmony.GetPatchInfo(m); Ok(left != null && left.Owners.Count == 1 && left.Owners[0] == "somebody", "and has the method to itself"); Plugin.Off(); other.UnpatchAll("somebody");
         }
         other = new Harmony("hitlab"); other.Patch(box, null, new HarmonyMethod(typeof(Checks).GetMethod("Event"))); Logger.Lines.Clear(); Plugin.On(); Ok(!HitRegistration.On && Logger.Lines.Count == 1 && Logger.Lines[0].Contains("remove HitLab.dll"), "HitLab, which is in here now, should go"); Plugin.Off(); other.UnpatchAll("hitlab");
@@ -300,7 +303,7 @@ static class Checks
     static void Without()
     {
         Part("Start-up"); foreach (GameCode.Expected e in HitRegistration.GameMethods()) Ok(GameCode.Verify(new[] { e }) == null, e.Name + " is the code this was written for");
-        Plugin.On(); Console.WriteLine("   " + Plugin.Status().Replace("\n", "\n   ")); Plugin.Off(); Ok(Plugin.Status().Contains("the game's own (not started yet)"), "the status after Disable");
+        Plugin.On(); Console.WriteLine("   " + Plugin.Status().Replace("\n", "\n   ")); Plugin.Off(); Ok(Plugin.Status().StartsWith("not started yet"), "the status after Disable");
         // Switched on and off again while the server runs.
         for (int i = 0; i < 3; i++) { Plugin.On(); Ok(HitRegistration.On, "on again"); Plugin.Off(); Ok(!HitRegistration.On, "off again"); }
     }

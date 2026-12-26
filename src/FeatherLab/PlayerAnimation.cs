@@ -541,18 +541,31 @@ namespace FeatherLab
             return null;
         }
 
-        public string Describe(Settings s)
+        /// <summary>What is being done to the animators at this moment, in a few words. The freeze log asks, from another thread.</summary>
+        public string Doing
         {
-            if (_broken) return "the game's own (" + _why + ")";
-            if (_dedicated == false) return "the game's own (this is not a dedicated server)";
+            get
+            {
+                if (!_on) return "every player animated in every frame";
+#if SL15
+                return Resting.ToString(Fmt.C) + " of " + Fmt.Count(_entries.Count, "human", "humans") + " at rest, the others animated in every " + DoingRate();
+#else
+                return Resting.ToString(Fmt.C) + " of " + Fmt.Count(_entries.Count, "human", "humans") + " at rest";
+#endif
+            }
+        }
+
+        public Part Tell(Settings s)
+        {
+            if (_broken) return Part.Broken(_why);
+            if (_dedicated == false) return Part.Off("this is not a dedicated server");
             string text = !s.RestUnseenPlayers
                 ? "nobody rests (rest_unseen_players is off)"
-                : Resting.ToString(Fmt.C) + " of " + Fmt.Count(_entries.Count, "human", "humans") + " rest" + (Resting == 1 ? "s" : "") + " because no enemy is near" +
-                  (_everybody || _friendly ? " (everybody counts as an enemy: another plugin decides who can hurt whom)" : "");
+                : Resting.ToString(Fmt.C) + " of " + Fmt.Count(_entries.Count, "human", "humans") + ", because no enemy is near" + (_everybody || _friendly ? " (everybody counts as one: a plugin decides who can hurt whom)" : "");
 #if SL15
-            return text + DescribeRate(s.PlayerAnimationEvery);
+            return Part.Works(text + "\n" + TellRate(s.PlayerAnimationEvery));
 #else
-            return text;
+            return s.RestUnseenPlayers ? Part.Works(text) : Part.Off("rest_unseen_players is off");
 #endif
         }
     }

@@ -3,56 +3,120 @@ using System.Collections.Generic;
 
 namespace FeatherLab
 {
+    /// <summary>Why a frame took so long, as far as it can be told.</summary>
+    internal enum Cause
+    {
+        /// <summary>There was that much to do.</summary>
+        Work,
+        Collection,
+
+        /// <summary>The main thread was ready to go on and got no processor (<see cref="FeatherLab.Machine"/>).</summary>
+        Machine,
+
+        /// <summary>It neither worked nor was ready to: it waited for another thread, or for the disk.</summary>
+        Stood,
+    }
+
     /// <summary>One long frame, and what the server's main thread did in it (<see cref="FrameClock"/>).</summary>
     internal sealed class SlowFrame
     {
+        /// <summary>The time of day it ended.</summary>
+        public DateTime At;
         public double Ms;
         public readonly double[] Parts = new double[FrameClock.Parts];
 
         /// <summary>A garbage collection ran in it.</summary>
         public bool Gc;
 
+        /// <summary>How long the main thread ran in it, and how long it had to wait for a processor (ms); NaN where the system does not say.</summary>
+        public double Ran = double.NaN, Waited = double.NaN;
+
+        /// <summary>What a frame may take (ms).</summary>
+        public double Normal;
+
         public void Clear()
         {
             Ms = 0;
             Gc = false;
+            Ran = Waited = double.NaN;
             Array.Clear(Parts, 0, Parts.Length);
         }
 
         public void Set(SlowFrame other)
         {
+            At = other.At;
             Ms = other.Ms;
             Gc = other.Gc;
+            Ran = other.Ran;
+            Waited = other.Waited;
+            Normal = other.Normal;
             Array.Copy(other.Parts, Parts, Parts.Length);
         }
 
-        /// <summary>"28 ms (scripts 19 ms, physics 5 ms)": what took a tenth of it or more, the longest first.</summary>
-        public string Text(bool gc)
+        /// <summary>How long the main thread was busy in it, the waiting for a processor and for others included (ms); 0 when it is not known.</summary>
+        public double Busy
         {
+            get
+            {
+                double sum = 0;
+                for (int i = 0; i < Parts.Length; i++) sum += Parts[i];
+                return sum;
+            }
+        }
+
+        /// <summary>What at least half of the lost time went to.</summary>
+        public Cause Cause
+        {
+            get
+            {
+                double lost = Ms - Normal;
+                if (Waited >= lost / 2) return Cause.Machine;
+                if (Gc) return Cause.Collection;
+                return Busy - Ran - Waited >= lost / 2 ? Cause.Stood : Cause.Work;
+            }
+        }
+
+        /// <summary>"84 ms (scripts 74, physics 5)", "147 ms (131 without a processor)".</summary>
+        public string Text()
+        {
+            string why;
+            switch (Cause)
+            {
+                case Cause.Machine:
+                    why = Fmt.F(Math.Min(Waited, Ms), "0") + " without a processor";
+                    break;
+                case Cause.Collection:
+                    why = "with a garbage collection" + (Busy > 0 ? "; " + PartsText() : "");
+                    break;
+                case Cause.Stood:
+                    why = Fmt.F(Math.Min(Busy - Ran - Waited, Ms), "0") + " waiting for threads or the disk; " + PartsText();
+                    break;
+                default:
+                    why = PartsText();
+                    break;
+            }
+            return Fmt.F(Ms, "0") + " ms" + (why.Length == 0 ? "" : " (" + why + ")");
+        }
+
+        /// <summary>"scripts 19, physics 5": what took a tenth of it or more, the longest first (ms).</summary>
+        private string PartsText()
+        {
+            if (!(Busy > 0)) return "";
             var what = new List<string>();
             var left = new double[Parts.Length + 1];
-            double rest = Ms;
-            for (int i = 0; i < Parts.Length; i++)
+            Array.Copy(Parts, left, Parts.Length);
+            // The time outside of the frame's parts: Unity waits for the next frame, or Windows gave the processor to someone else.
+            left[Parts.Length] = Ms - Busy;
+            for (;;)
             {
-                left[i] = Parts[i];
-                rest -= Parts[i];
+                int most = 0;
+                for (int i = 1; i < left.Length; i++)
+                    if (left[i] > left[most]) most = i;
+                if (left[most] < 0.1 * Ms || left[most] < 0.5) break;
+                what.Add((most == Parts.Length ? "waiting" : FrameClock.Names[most]) + " " + Fmt.F(left[most], "0"));
+                left[most] = 0;
             }
-            if (rest < Ms)
-            {
-                // The time outside of the frame's parts: Unity waits for the next frame, or Windows gave the processor to someone else.
-                left[Parts.Length] = rest;
-                for (;;)
-                {
-                    int most = 0;
-                    for (int i = 1; i < left.Length; i++)
-                        if (left[i] > left[most]) most = i;
-                    if (left[most] < 0.1 * Ms || left[most] < 0.5) break;
-                    what.Add((most == Parts.Length ? "waiting" : FrameClock.Names[most]) + " " + Fmt.F(left[most], "0") + " ms");
-                    left[most] = 0;
-                }
-            }
-            if (gc && Gc) what.Add("with a garbage collection");
-            return Fmt.F(Ms, "0") + " ms" + (what.Count == 0 ? "" : " (" + string.Join(", ", what.ToArray()) + ")");
+            return string.Join(", ", what.ToArray());
         }
     }
 
@@ -68,6 +132,16 @@ namespace FeatherLab
 
         /// <summary>Frames of 50 ms and more: three in a row at 60 TPS, what players begin to notice.</summary>
         public int Over50;
+
+        /// <summary>... by what they went to (<see cref="Cause"/>).</summary>
+        public readonly int[] Causes = new int[4];
+
+        /// <summary>How long the main thread had to wait for a processor in all (ms); NaN where the system does not say.</summary>
+        public double WaitedMs = double.NaN;
+
+        /// <summary>Frames with a garbage collection, and by how much longer than the others they were (ms, in all).</summary>
+        public int GcFrames;
+        public double GcMs;
         public int MaxPlayers;
         public double MirrorSumMs;
         public int MirrorSamples;
@@ -78,6 +152,9 @@ namespace FeatherLab
 
         /// <summary>Samples in which the end of the frame was not measured (see <see cref="FrameClock"/>).</summary>
         public int WorkPartSamples;
+
+        /// <summary>What the server worked on (<see cref="FrameClock.Names"/>), in the other samples.</summary>
+        public readonly double[] PartSumsMs = new double[FrameClock.Parts];
         public int Gcs;
         public int GcsInSlowFrames;
         public long MaxHeapBytes;
@@ -106,6 +183,10 @@ namespace FeatherLab
             LowestSecondTps = double.PositiveInfinity;
             Hitches = 0;
             Over50 = 0;
+            Array.Clear(Causes, 0, Causes.Length);
+            WaitedMs = double.NaN;
+            GcFrames = 0;
+            GcMs = 0;
             MaxPlayers = 0;
             MirrorSumMs = 0;
             MirrorSamples = 0;
@@ -114,24 +195,67 @@ namespace FeatherLab
             WorkSamples = 0;
             WorkMaxMs = 0;
             WorkPartSamples = 0;
+            Array.Clear(PartSumsMs, 0, PartSumsMs.Length);
             Gcs = 0;
             GcsInSlowFrames = 0;
             MaxHeapBytes = 0;
         }
 
-        public string Describe(int hitchMs, int targetTps)
+        /// <summary>The rows about it for a <see cref="Page"/>.</summary>
+        public void Rows(Page page, int targetTps, bool load)
         {
-            var parts = new List<string>
+            page.Row("TPS", Fmt.F(AverageTps, "0.0") + " on average, slowest second " + Fmt.F(LowestSecondTps, "0.0"));
+            if (load && WorkSamples > 0)
             {
-                Fmt.F(AverageTps, "0.0") + " TPS average",
-                "slowest second " + Fmt.F(LowestSecondTps, "0.0") + " TPS",
-                "slowest frame " + Slowest.Text(true),
-            };
-            if (hitchMs > 0) parts.Add(Fmt.Count(Hitches, "frame", "frames") + " over " + hitchMs.ToString(Fmt.C) + " ms");
-            if (WorkSamples > 0) parts.Add(Monitor.WorkText(WorkAverageMs, targetTps, WorkPartSamples == 0) + " on average");
-            if (MirrorSamples > 0) parts.Add("network send " + Fmt.F(MirrorAverageMs, "0.00") + " ms/frame average (Mirror)");
-            parts.Add(Fmt.Count(Gcs, "garbage collection", "garbage collections") + (GcsInSlowFrames > 0 ? " (" + GcsInSlowFrames.ToString(Fmt.C) + " in slow frames)" : ""));
-            return string.Join(", ", parts.ToArray());
+                page.Row("Load", Monitor.WorkText(WorkAverageMs, targetTps, WorkPartSamples == 0));
+                string parts = PartsText();
+                if (parts != null) page.Row(null, parts);
+            }
+            Tone tone = Causes[(int)Cause.Machine] > 0 ? Tone.Warning : Tone.Normal;
+            page.Row("Slow", (Over50 == 0 ? "no frame over 50 ms" : Fmt.Count(Over50, "frame", "frames") + " over 50 ms") + "; the longest " + Slowest.Text(), tone);
+            string why = CausesText(false);
+            if (why != null) page.Row(null, "why: " + why, tone);
+            if (Gcs > 0) page.Row("Memory", (MaxHeapBytes > 0 ? "up to " + Fmt.Mb(MaxHeapBytes) + "; " : "") + GcText(Gcs, ""));
+        }
+
+        /// <summary>"3 garbage collections in the last minute, about 25 ms each".</summary>
+        public string GcText(int gcs, string when)
+        {
+            double each = GcFrames > 0 ? GcMs / GcFrames : 0;
+            return Fmt.Count(gcs, "garbage collection", "garbage collections") + when + (gcs > 0 && each >= 1 ? ", about " + Fmt.F(each, "0") + (gcs == 1 ? " ms" : " ms each") : "");
+        }
+
+        // By cause: the short way to say it, and the whole one. The machine comes first: its owner can do something about it.
+        private static readonly Cause[] Order = { Cause.Machine, Cause.Collection, Cause.Stood, Cause.Work };
+        private static readonly string[] Shortly = { "no free processor", "garbage collection", "threads or disk", "much to do" };
+        private static readonly string[] Wholly = { "because the machine had no processor free for the server", "with a garbage collection", "waiting for other threads or the disk", "with much to do" };
+
+        /// <summary>What the frames of 50 ms and more went to: "4x no free processor, 2x much to do"; null when that is not worth a line.</summary>
+        public string CausesText(bool wholly)
+        {
+            if (Over50 < 2 || Causes[(int)Cause.Work] == Over50) return null;
+            var parts = new List<string>();
+            for (int i = 0; i < Order.Length; i++)
+                if (Causes[(int)Order[i]] > 0) parts.Add(Causes[(int)Order[i]].ToString(Fmt.C) + (wholly ? " " + Wholly[i] : "x " + Shortly[i]));
+            return wholly ? Fmt.List(parts) : string.Join(", ", parts.ToArray());
+        }
+
+        /// <summary>One line about it, for the console.</summary>
+        public string Line(int targetTps)
+        {
+            return Fmt.F(AverageTps, "0.0") + " TPS on average, slowest second " + Fmt.F(LowestSecondTps, "0.0") +
+                   (WorkSamples > 0 ? "; " + Monitor.WorkText(WorkAverageMs, targetTps, WorkPartSamples == 0) : "") +
+                   "; " + Fmt.Count(Over50, "frame", "frames") + " over 50 ms, the longest " + Fmt.F(Slowest.Ms, "0") + "; " + GcText(Gcs, "");
+        }
+
+        /// <summary>"receiving 0.2, physics 0.9, ... ms", or null when it is not known.</summary>
+        private string PartsText()
+        {
+            int samples = WorkSamples - WorkPartSamples;
+            if (samples <= 0) return null;
+            var parts = new double[PartSumsMs.Length];
+            for (int i = 0; i < parts.Length; i++) parts[i] = PartSumsMs[i] / samples;
+            return FrameClock.Text(parts);
         }
     }
 
@@ -176,6 +300,14 @@ namespace FeatherLab
 
         /// <summary>Since the data log's last line.</summary>
         public readonly PerfFigures Minute = new PerfFigures();
+
+        /// <summary>The last frames of 50 ms and more of this round, the oldest first from <see cref="SlowNext"/> on.</summary>
+        public readonly SlowFrame[] Slow = new SlowFrame[12];
+        public int SlowNext;
+
+        // What the main thread's own clock said in the last frame (Machine), and how long a frame without a garbage collection keeps it busy.
+        private double _ran, _waited, _usual;
+        private bool _told;
         private bool _roundActive;
         private bool _roundOverSeen;
 
@@ -231,6 +363,8 @@ namespace FeatherLab
             _hitchesUnloggedGc = 0;
             _ringCount = 0;
             _ringNext = 0;
+            Array.Clear(Slow, 0, Slow.Length);
+            SlowNext = 0;
         }
 
         public void EndRound()
@@ -265,6 +399,13 @@ namespace FeatherLab
             _partsBefore = before;
             // From one of these calls to the next: the end of the last frame, Unity's wait, and this frame up to here.
             FrameClock.Read(now, _parts);
+            double ran, waited;
+            bool told = Machine.Read(out ran, out waited);
+            _frame.Ran = told && _told ? ran - _ran : double.NaN;
+            _frame.Waited = told && _told ? waited - _waited : double.NaN;
+            _told = told;
+            _ran = ran;
+            _waited = waited;
             if (!_hasLast)
             {
                 _hasLast = true;
@@ -276,16 +417,27 @@ namespace FeatherLab
             _lastTicks = now;
             _frame.Ms = dtMs;
             _frame.Gc = newGcs > 0;
+            _frame.Normal = _target > 0 ? 1000.0 / _target : 0;
             bool known = FrameClock.Ready;
             for (int i = 0; i < before.Length; i++) _frame.Parts[i] = known ? Clock.Seconds(_parts[i] - before[i]) * 1000.0 : 0;
             Behind = _target > 0 && dtMs > 2000.0 / _target;
             double t = Clock.Seconds(now);
             bool counted = _measuring && t >= _settleUntil;
+            if (dtMs >= Long) _frame.At = DateTime.Now;
             if (counted)
             {
-                Count(Round, newGcs);
-                Count(_interval, newGcs);
-                Count(Minute, newGcs);
+                double busy = known ? _frame.Busy : 0, more = 0;
+                if (newGcs > 0) more = _usual > 0 ? Math.Max(0, busy - _usual) : 0;
+                else if (busy > 0 && !Behind) _usual = _usual > 0 ? _usual + (busy - _usual) * 0.02 : busy;
+                Count(Round, newGcs, more);
+                Count(_interval, newGcs, more);
+                Count(Minute, newGcs, more);
+                if (dtMs >= Long)
+                {
+                    if (Slow[SlowNext] == null) Slow[SlowNext] = new SlowFrame();
+                    Slow[SlowNext].Set(_frame);
+                    SlowNext = (SlowNext + 1) % Slow.Length;
+                }
                 if (s.HitchMs > 0 && dtMs >= s.HitchMs) Hitch(t);
             }
             else
@@ -315,13 +467,24 @@ namespace FeatherLab
             }
         }
 
-        private void Count(PerfFigures f, int gcs)
+        /// <summary>A frame this long is a slow one (ms): players begin to notice.</summary>
+        internal const double Long = 50;
+
+        private void Count(PerfFigures f, int gcs, double more)
         {
             f.Frames++;
             f.Seconds += _frame.Ms / 1000.0;
             if (_frame.Ms > f.Slowest.Ms) f.Slowest.Set(_frame);
-            if (_frame.Ms >= 50) f.Over50++;
+            if (_frame.Ms >= Long)
+            {
+                f.Over50++;
+                f.Causes[(int)_frame.Cause]++;
+            }
+            if (!double.IsNaN(_frame.Waited)) f.WaitedMs = double.IsNaN(f.WaitedMs) ? _frame.Waited : f.WaitedMs + _frame.Waited;
             f.Gcs += gcs;
+            if (gcs == 0) return;
+            f.GcFrames++;
+            f.GcMs += more;
         }
 
         private void EndSecond(long now, double t, double elapsed, Settings s)
@@ -376,6 +539,7 @@ namespace FeatherLab
             bool measure = inRound && LastPlayers > 0;
             if (measure && !_measuring) _settleUntil = Math.Max(_settleUntil, t + ResumeSettleSeconds);
             _measuring = measure;
+            Machine.Second(measure, LastWorkMs * _target / 1000.0, t);
             if (_measuring)
             {
                 Sample(Round);
@@ -383,8 +547,7 @@ namespace FeatherLab
                 Sample(Minute);
                 if (s.SummaryMinutes > 0 && t - _interval.Start >= s.SummaryMinutes * 60.0)
                 {
-                    Log.Info("Last " + Fmt.Duration(t - _interval.Start) + ": " + _interval.Describe(s.HitchMs, _target) + "; " +
-                             Fmt.Count(LastPlayers, "player", "players") + ", " + Objects() + ".");
+                    Log.Info("Last " + Fmt.Duration(t - _interval.Start) + ": " + _interval.Line(_target) + "; " + Fmt.Count(LastPlayers, "player", "players") + ", " + Objects() + ".");
                     _interval.Reset(t);
                 }
             }
@@ -409,6 +572,8 @@ namespace FeatherLab
                 f.WorkSumMs += LastWorkMs;
                 f.WorkSamples++;
                 if (!LastWorkWhole) f.WorkPartSamples++;
+                else
+                    for (int i = 0; i < LastParts.Length; i++) f.PartSumsMs[i] += LastParts[i];
                 if (LastWorkMs > f.WorkMaxMs) f.WorkMaxMs = LastWorkMs;
             }
             if (LastHeapBytes > f.MaxHeapBytes) f.MaxHeapBytes = LastHeapBytes;
@@ -436,7 +601,7 @@ namespace FeatherLab
                 ? " (" + Fmt.Count(_hitchesUnlogged, "more slow frame", "more slow frames") + " since the last warning, the slowest " + Fmt.F(_hitchesUnloggedWorst, "0") + " ms" +
                   (_hitchesUnloggedGc > 0 ? ", " + _hitchesUnloggedGc.ToString(Fmt.C) + " with a garbage collection" : "") + ")"
                 : "";
-            Log.Warn("A server frame took " + _frame.Text(false) + (gc ? "; a garbage collection ran during it" : "") + more + ". " +
+            Log.Warn("A server frame took " + _frame.Text() + more + ". " +
                      Fmt.Count(LastPlayers, "player", "players") + ", " + Objects() + ".");
             _lastHitchLog = t;
             _hitchesUnlogged = 0;
@@ -448,32 +613,26 @@ namespace FeatherLab
         {
             int net = World.NetworkObjectCount();
             int toys = World.ToyCount(), moving = World.MovingItemCount();
-            return (net >= 0 ? net.ToString(Fmt.C) + " network objects, " : "") +
+            return (net >= 0 ? Fmt.Count(net, "network object", "network objects") + ", " : "") +
                    Fmt.Count(World.PickupCount(), "item", "items") + (moving > 0 ? " (" + moving.ToString(Fmt.C) + " moving)" : "") + ", " + Fmt.Count(World.RagdollCount(), "body", "bodies") +
                    (toys > 0 ? ", " + Fmt.Count(toys, "admin toy", "admin toys") : "");
         }
 
-        /// <summary>"busy X ms per frame (Y% of the Z ms a frame may take at N TPS)".</summary>
+        /// <summary>"12.5 of 16.7 ms per frame (75%)": how long the server works on a frame, and how long it may at its tick rate.</summary>
         /// <param name="whole">Measured to the end of the frame.</param>
         public static string WorkText(double workMs, int targetTps, bool whole)
         {
-            string text = "busy " + (whole ? "" : "at least ") + Fmt.F(workMs, "0.0") + " ms per frame";
-            if (targetTps > 0 && !double.IsNaN(workMs))
-            {
-                double budget = 1000.0 / targetTps;
-                text += " (" + Fmt.F(workMs / budget * 100.0, "0") + "% of the " + Fmt.F(budget, "0.0") + " ms a frame may take at " + targetTps.ToString(Fmt.C) + " TPS" +
-                        (whole ? "" : "; the end of the frame is not measured") + ")";
-            }
-            return text;
+            string text = (whole ? "" : "at least ") + Fmt.F(workMs, "0.0");
+            if (targetTps > 0 && !double.IsNaN(workMs)) text += " of " + Fmt.F(1000.0 / targetTps, "0.0") + " ms per frame (" + Fmt.F(workMs * targetTps / 10.0, "0") + "%)";
+            else text += " ms per frame";
+            return text + (whole ? "" : "; the end of the frame is not measured");
         }
 
         /// <summary>What the server did in the frames of the last second, for the status; null when it is not known.</summary>
         public string PartsText()
         {
             if (!LastWorkWhole) return FrameClock.Why == null ? null : "not measured part by part (" + FrameClock.Why + ")";
-            var parts = new string[FrameClock.Parts];
-            for (int i = 0; i < parts.Length; i++) parts[i] = FrameClock.Names[i] + " " + Fmt.F(LastParts[i], "0.0") + " ms";
-            return string.Join(", ", parts);
+            return FrameClock.Text(LastParts);
         }
 
         /// <summary>Lowest TPS and slowest frame over the last minute of counted seconds (null when there is none).</summary>

@@ -108,7 +108,7 @@ namespace FeatherLab.Tests
 
         public static string Status()
         {
-            return HitRegistration.Describe(new Settings()) + "\n" + HitRegistration.Fairness() + "\n" + ShotQueue.State;
+            return HitRegistration.Tell(new Settings()).Text + "\n" + ShotQueue.State;
         }
     }
 }

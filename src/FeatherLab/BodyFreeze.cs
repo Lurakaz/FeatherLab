@@ -227,11 +227,11 @@ namespace FeatherLab
             Frozen = 0;
         }
 
-        public string Describe(Settings s)
+        public Part Tell(Settings s)
         {
-            if (_broken) return "not frozen (see the warning in the console)";
-            if (s.FreezeBodiesAfter <= 0) return "not frozen (freeze_bodies_after_seconds is 0)";
-            return Fmt.Count(Frozen, "body", "bodies") + " frozen this round, once at rest for players";
+            if (_broken) return Part.Broken("see the warning in the console");
+            if (s.FreezeBodiesAfter <= 0) return Part.Off("freeze_bodies_after_seconds is 0");
+            return Part.Works(Frozen.ToString("N0", Fmt.C) + " frozen this round, once they lay still");
         }
     }
 }

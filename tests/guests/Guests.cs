@@ -211,7 +211,7 @@ public static partial class Harness
         }
     }
 
-    sealed class FakeCheckpointDoor2 : DoorVariant { public override float GetExactState() { return TargetState ? 1 : 0; } }
+    sealed class FakeCheckpointDoor2 : DoorVariant { public override float GetExactState() { return TargetState ? 1 : 0; } public override bool AnticheatPassageApproved() { return TargetState; } }
 
     static List<ReferenceHub> GuestServer(System.Random r, int players)
     {
@@ -501,7 +501,7 @@ public static partial class Harness
         int events = PlayerValidatedVisibilityEventArgs.Made - made;
         Check(events >= LeftNow && events <= LeftNow + 1, "event objects only for the pairs left to CedMod (" + LeftNow + " of " + PairsNow + "), and for the check");
         Run(1.2);
-        Check(System.Text.RegularExpressions.Regex.IsMatch(Status(), @"Player updates: FeatherLab's, [0-9.]+ ms per tick for 40 players; together with CedMod's wallhack protection, for [0-9,]+ of [0-9,]+ pairs of players; [0-9,]+ results compared with the game's and theirs, 0 differences"), Line(Status(), "Player updates"));
+        Check(System.Text.RegularExpressions.Regex.IsMatch(Row("Positions"), @"^[0-9.]+ ms per tick for 40 players, together with CedMod's wallhack protection \([0-9,]+ of [0-9,]+ pairs of players are left to it\); all [0-9,]+ checks against the game's own and theirs agree"), Row("Positions"));
         Reload(c => { NoCleanup(c); SetF(c, "FastPlayerUpdates", false); });
         Check(!HasOurs(WriteAll) && !HasOurs(CedPrefix) && OwnersOf(WriteAll).SequenceEqual(new[] { CedModId }), "turned off by a reload: CedMod's code is as it was, its patch stays");
         Reload(NoCleanup);

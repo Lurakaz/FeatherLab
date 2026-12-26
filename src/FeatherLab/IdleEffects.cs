@@ -88,12 +88,6 @@ namespace FeatherLab
         private double _nextScan, _nextPatchCheck;
         private int _generation;
 
-        /// <summary>Effect components that are switched off now.</summary>
-        public int Off
-        {
-            get { return _off.Count; }
-        }
-
         public void Tick(Settings s, double now)
         {
             if (_broken) return;
@@ -512,11 +506,17 @@ namespace FeatherLab
             }
         }
 
-        public string Describe(Settings s)
+        public Part Tell(Settings s)
         {
-            if (_broken) return "left as they are (" + _why + ")";
-            if (!s.RestIdleEffects) return "left as they are (rest_idle_effects is off)";
-            return _off.Count.ToString(Fmt.C) + " effect components of " + Fmt.Count(_players.Count, "player", "players") + " rest until their effect is given";
+            if (_broken) return Part.Broken(_why);
+            if (!s.RestIdleEffects) return Part.Off("rest_idle_effects is off");
+            return Part.Works(Fmt.Count(Resting, "part", "parts") + " of " + Fmt.Count(_players.Count, "player's", "players'") + " status effects until one is given");
+        }
+
+        /// <summary>Effect components that are switched off now.</summary>
+        public int Resting
+        {
+            get { return _off.Count; }
         }
     }
 }

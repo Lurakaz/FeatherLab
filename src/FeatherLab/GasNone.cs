@@ -21,9 +21,10 @@ namespace FeatherLab
         {
         }
 
-        public string Describe(Settings s)
+        /// <summary>Null: SCP:SL 15.0 has no setting for it.</summary>
+        public Part? Tell(Settings s)
         {
-            return "left as the game runs it (decontamination_gas_off_after_seconds is not available for SCP:SL 15.0)";
+            return null;
         }
     }
 }

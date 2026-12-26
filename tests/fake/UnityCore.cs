@@ -44,6 +44,8 @@ namespace UnityEngine
         public float z;
         public float w;
         public Quaternion(float x, float y, float z, float w) { this.x = x; this.y = y; this.z = z; this.w = w; }
+        /// <summary>Harness: not Unity's angles, but different ones for different rotations.</summary>
+        public Vector3 eulerAngles { get { return new Vector3(x * 100, y * 100, z * 100); } }
         public static Quaternion identity { get { return new Quaternion(0, 0, 0, 1); } }
         /// <summary>Harness: around the vertical axis only.</summary>
         public static Quaternion LookRotation(Vector3 forward)
@@ -143,6 +145,12 @@ namespace UnityEngine
         public static float Clamp01(float value) { return value < 0f ? 0f : value > 1f ? 1f : value; }
         public static float InverseLerp(float a, float b, float value) { return a != b ? Clamp01((value - a) / (b - a)) : 0f; }
         public static int Clamp(int value, int min, int max) { return value < min ? min : value > max ? max : value; }
+        public static float MoveTowards(float current, float target, float maxDelta) { return Abs(target - current) <= maxDelta ? target : current + Math.Sign(target - current) * maxDelta; }
+        public static float MoveTowardsAngle(float current, float target, float maxDelta)
+        {
+            float d = (target - current) % 360f; if (d > 180f) d -= 360f; if (d < -180f) d += 360f;
+            return -maxDelta < d && d < maxDelta ? target : MoveTowards(current, current + d, maxDelta);
+        }
         public static float LerpUnclamped(float a, float b, float t) { return a + (b - a) * t; }
         public static float Lerp(float a, float b, float t) { return a + (b - a) * Clamp01(t); }
         public static float Floor(float f) { return (float)Math.Floor(f); }
@@ -178,6 +186,10 @@ namespace UnityEngine
         public static void FakeLog(string text, LogType type, string trace = "") { if (logMessageReceived != null) logMessageReceived(text, trace, type); if (logMessageReceivedThreaded != null) logMessageReceivedThreaded(text, trace, type); }
         public static bool FakeHeard { get { return logMessageReceived != null; } }
         public static bool FakeHeardByThreads { get { return logMessageReceivedThreaded != null; } }
+        /// <summary>Raised when the server shuts down.</summary>
+        public static event Action quitting;
+        public static void FakeQuit() { if (quitting != null) quitting(); }
+        public static int FakeQuitters { get { return quitting == null ? 0 : quitting.GetInvocationList().Length; } }
     }
 
     public static class SystemInfo
@@ -300,6 +312,7 @@ namespace UnityEngine
         public Vector3 lossyScale { get { return FakeScale; } }
         public Transform parent { get { return FakeParent; } set { FakeParent = value; } }
         public Quaternion localRotation { get { return FakeRot; } set { FakeRot = value; } }
+        public Quaternion rotation { get { return FakeWorldRot; } }
         public void Rotate(Vector3 eulers) { FakeRot = FakeRot * Quaternion.AngleAxis(eulers.magnitude, eulers.normalized); }
         /// <summary>Harness: world places written, and the world rotation.</summary>
         public static int WorldWrites;
@@ -344,6 +357,7 @@ namespace UnityEngine
         public int FakePlayed;
         public void PlayOneShot(AudioClip clip) { FakePlayed++; }
         public float volume { get; set; }
+        public float pitch { get; set; }
         public bool isPlaying { get; private set; }
         public void Play() { isPlaying = true; }
         public void Stop() { isPlaying = false; }
@@ -502,4 +516,23 @@ namespace UnityEngine.LowLevel
             return s;
         }
     }
+}
+
+namespace UnityEngine.Scripting
+{
+    public static class GarbageCollector
+    {
+        public static bool isIncremental { get { return false; } }
+    }
+}
+
+namespace UnityEngine
+{
+    public static class Cursor { public static bool visible { get { return true; } } }
+    public static class Input
+    {
+        public static Vector3 mousePosition { get { return default(Vector3); } }
+        public static float GetAxisRaw(string axis) { return 0; }
+    }
+    public static class Screen { public static int width { get { return 0; } } public static int height { get { return 0; } } }
 }

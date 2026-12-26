@@ -240,6 +240,11 @@ public static partial class Harness
 
     static void ResetFeatherLabStatics()
     {
+        // What this machine really does has no place in a test with a clock of its own.
+        SetF(T("Machine"), "Proc", "/nowhere");
+        SetF(T("Machine"), "Sys", "/nowhere");
+        SetF(T("Machine"), "Later", (Action<System.Threading.WaitCallback>)(work => work(null)));
+        T("Machine").GetMethod("Forget", All).Invoke(null, null);
         SetF(T("ItemHiding"), "_broken", false);
         SetF(T("ItemHiding"), "_namesReady", false);
         SetF(T("ItemHiding"), "_fogControlBroken", false);
@@ -352,6 +357,7 @@ public static partial class Harness
         SetFile(cfg);
         Plug.LoadConfigs();
         if (Hits) SkipShotCheck();
+        if (BeforeEnable != null) BeforeEnable();
         Plug.Enable();
         Transparent = Plug.IsTransparent;
         Driver = GameObject.AllBehaviours.FirstOrDefault(c => c.GetType().FullName == "FeatherLab.Driver");
@@ -360,6 +366,9 @@ public static partial class Harness
     }
 
     static bool Transparent;
+
+    /// <summary>Done between reading the settings and enabling the plugin.</summary>
+    static Action BeforeEnable;
 
     static void SetFile(object cfg)
     {
@@ -383,7 +392,7 @@ public static partial class Harness
     }
 
     // FeatherLab's static state, as it is when the plugin's DLL has just been loaded.
-    static readonly string[] StaticParts = { "PlayerUpdates", "ObjectUpdates", "Patches", "GameCode", "ShotQueue", "FrameClock", "WorkerThreads", "Hits.HitRegistration", "DataLog" };
+    static readonly string[] StaticParts = { "PlayerUpdates", "ObjectUpdates", "Patches", "GameCode", "ShotQueue", "FrameClock", "WorkerThreads", "Hits.HitRegistration", "DataLog", "FreezeLog" };
     static readonly Dictionary<FieldInfo, object> Fresh = new Dictionary<FieldInfo, object>();
 
     static void RememberStatics()
@@ -462,12 +471,29 @@ public static partial class Harness
     static int Removed(string kind) { return (int)GetF(GetF(Janitor, "Removed"), kind == "items" ? "ItemTotal" : "BodyTotal"); }
     static int Would(string kind) { return (int)GetF(GetF(Janitor, "WouldRemove"), kind == "items" ? "ItemTotal" : "BodyTotal"); }
     static int[] RemovedBy(string kind) { return (int[])GetF(GetF(Janitor, "Removed"), kind == "items" ? "Items" : "Bodies"); }
+    static string SettingsText { get { object s = GetF(T("Core"), "Settings"); return (string)s.GetType().GetMethod("Describe").Invoke(s, null); } }
     static bool Logged(string part) { return Logger.Lines.Any(l => l.Contains(part)); }
     static int LoggedCount(string part) { return Logger.Lines.Count(l => l.Contains(part)); }
-    static string Status() { return Command(new FakeSender(), "featherlab"); }
+    /// <summary>"featherlab details", each row in one line: its name (12 letters wide) and its text.</summary>
+    static string Status() { return Rows(Command(new FakeSender(), "featherlab", "details")); }
+    static string Overview() { return Rows(Command(new FakeSender(), "featherlab")); }
+    static string Rows(string page) { return System.Text.RegularExpressions.Regex.Replace(page, "\n {12}(?! )", " "); }
+    /// <summary>The text of a row of "featherlab details"; "" when there is no such row.</summary>
+    static string Row(string name) { return Row(Status(), name); }
+    static string Row(string page, string name) { string line = page.Split('\n').FirstOrDefault(l => l.StartsWith(name.PadRight(12))); return line == null ? "" : line.Substring(12); }
+    /// <summary>How busy the server is, and with what; and the row about the round's slow frames.</summary>
+    static string LoadRow { get { return Row(Overview(), "Load"); } }
+    static string SlowRow { get { return Row(Overview(), "Slow"); } }
+    /// <summary>The last report of a round, with its rows.</summary>
+    static string RoundReport() { return Rows(Logger.Lines.Last(l => l.Contains("Round over after"))); }
     const string HarmonyAdvice = "hit_registration needs Harmony 2";
     const string HarmonyAdvice2 = "fast_object_updates needs Harmony 2";
-    const string Version = "1.1.0";
+    const string Version = "1.2.0";
+#if SL15
+    const string GameVersion = "15.0";
+#else
+    const string GameVersion = "14.2";
+#endif
     /// <summary>No warning or error, apart from the advice to install Harmony (expected on a server without it).</summary>
     static bool NoWarnings() { return !Logger.Lines.Any(l => (l.Contains("[WARN]") || l.Contains("[ERROR]")) && !l.Contains(HarmonyAdvice) && !l.Contains(HarmonyAdvice2)); }
     static object Gas { get { return GetF(T("Core"), "Gas"); } }
@@ -500,24 +526,12 @@ public static partial class Harness
         Check(Plug.Name == "FeatherLab" && Plug.Version.ToString() == Version && Plug.RequiredApiVersion.ToString() == api, "name FeatherLab, version " + Version + ", built for LabAPI " + api);
         Check(P.GetName().Version.ToString(3) == Version, "the file itself carries the same version (Windows shows that one)");
         Check(!Transparent, "default config without Harmony: body and item cleanup are on, so the plugin does not report itself as transparent");
-        Check(Logged("FeatherLab does not report itself as transparent: body or item cleanup is on and hit registration is on."), "the startup line says why");
+        Check(Row("Transparent") == "no: body or item cleanup is on and hit registration is on", "\"featherlab details\" says why");
         Check(Driver != null, "frame driver component created");
         Check(ServerEvents.Subscribers == 4 && PlayerEvents.Subscribers == 4, "subscribed to 4 server events and 3 player events (Joined twice, once for the data log)");
         Check(ServerEvents.LogSubscribers == 2 && PlayerEvents.LogSubscribers == 2 && Application.FakeHeardByThreads, "and to what else the data log wants to know");
-#if SL15
-        const string far = "far players hidden beyond 40 m, ", gas = "";
-#else
-        const string far = "", gas = "decontamination gas off after 60 s, ";
-#endif
-        Check(Logged("[INFO] [FeatherLab] FeatherLab " + Version + " enabled: player updates fast, " + far + "object updates fast, idle effects at rest, idle doors at rest, players no enemy is near at rest, " +
-#if SL15
-                     "players animated in every third frame, " +
-#endif
-                     "bodies at rest frozen after 5 s, looks off on the server, worker threads measured, " +
-                     "sealed zones on, fallen items on, bodies removed after 300 s (eaten ones after 60 s), at most 30 bodies, " +
-                     "items removed after 300 s, at most 150 items, ammo merged within 3 m, pass every 5 s, " + gas +
-                     "toys made static after 10 s without moving, light toy shadows kept, items beyond the fog hidden, " +
-                     "hit registration on (behind cover up to 200 ms, late shots up to 500 ms, margin 1 cm), data log on."), "startup line names the settings");
+        Check(ServerEvents.FreezeSubscribers == 3 && PlayerEvents.FreezeSubscribers == 4 && Application.FakeQuitters == 1, "and to what the freeze log remembers");
+        Check(Logged("[INFO] [FeatherLab] FeatherLab " + Version + " for SCP:SL " + GameVersion + " is on. Type \"featherlab\" here or in Remote Admin to see how the server runs."), "one short line at the start");
         Check(NoWarnings(), "no warnings with the default config (apart from the Harmony advice)");
         Check(LoggedCount(HarmonyAdvice) == 1 && LoggedCount(HarmonyAdvice2) == 1, "without Harmony: one line of advice for each of the two parts that need it");
         Check(P.GetTypes().Length > 10, "all plugin types load without Harmony installed (LabAPI reads them all)");
@@ -545,7 +559,7 @@ public static partial class Harness
         Check(AlivePickups(hcz) == 10 && AlivePickups(ez) == 10 && AlivePickups(surf) == 10 && AlivePickups(pd) == 5 && hczBodies.All(b => !b.Destroyed),
             "Heavy, Entrance, surface and pocket dimension untouched");
         Check(MaxRemovalsInFrame <= 5, "at most 5 removals in one frame (saw " + MaxRemovalsInFrame + ")");
-        Check(Logged("Removed 30 items and 10 bodies (sealed zones 40)."), "console line: Removed 30 items and 10 bodies (sealed zones 40).");
+        Check(Logged("Cleanup: 30 items and 10 bodies removed (in sealed zones)."), "console line: 30 items and 10 bodies removed (in sealed zones)");
         Check(RemovedBy("items")[0] == 30 && RemovedBy("bodies")[0] == 10, "counted under sealed zones");
 
         Warhead.Detonated = true;
@@ -565,7 +579,7 @@ public static partial class Harness
         var d = Human(V(50, 0, 50));
         Run(20);
         Check(AlivePickups(items) == 5 && bodies.All(b => !b.Destroyed), "a living player inside Light Containment: nothing removed there (20 s)");
-        Check(Status().Contains("Light Containment sealed, waiting (a living player is inside)"), "status says the zone is waiting for a player inside");
+        Check(Row("Zones").StartsWith("Light sealed, but a living player is inside, "), "status says the zone is waiting for a player inside");
         d.Pos = V(0, -300, 0);
         Run(6);
         Check(AlivePickups(items) == 0 && bodies.All(b => b.Destroyed), "player left the zone: cleaned within one pass");
@@ -596,7 +610,7 @@ public static partial class Harness
         var lost = Human(V(5000, 5000, 5000));
         Run(10);
         Check(AlivePickups(items) == 5, "a living player outside every room (noclip, out of the map) holds every zone back");
-        Check(Status().Contains("sealed, waiting (a living player is outside every room)"), "status explains it");
+        Check(Row("Zones").Contains("sealed, but a living player is outside every room"), "status explains it");
         lost.Pos = V(0, 300, 0);
         Run(6);
         Check(AlivePickups(items) == 0, "back on the surface: cleaned");
@@ -707,7 +721,7 @@ public static partial class Harness
         Run(40);
         Check(Pickup.Removed == 0 && Ragdoll.Removed == 0, "nothing removed");
         Check(Would("items") == 12 && Would("bodies") == 3, "each object counted once as would-be-removed over 8 passes (" + Would("items") + " items, " + Would("bodies") + " bodies)");
-        Check(Logged("Dry run, nothing removed. Would have removed 12 items and 3 bodies (sealed zones 15)."), "console line for the dry run");
+        Check(Logged("Dry run, nothing removed. A cleanup would do this: 12 items and 3 bodies removed (in sealed zones)."), "console line for the dry run");
         Check(LoggedCount("Dry run") == 1, "logged once, not every pass");
         Check(Status().Contains("DRY RUN"), "status shows DRY RUN");
     }
@@ -789,7 +803,7 @@ public static partial class Harness
         guard.Pos = V(110, 300, 200);
         Run(6);
         Check(near.Destroyed && seen.Destroyed, "the player walks away: both removed at the next pass");
-        Check(Status().Contains("Sight test: on, "), "status shows the sight test");
+        Check(Row("Sight") == "", "status: nothing about the sight test while it works");
 
         Start(c => SetF(Sub(c, "ItemCleanup"), "KeepInSight", false));
         Human(V(110, 300, 0));
@@ -864,7 +878,7 @@ public static partial class Harness
         Check(a.FakeAmmo + c3.FakeAmmo + distant.FakeAmmo == 140, "no ammo lost or created");
         Check((int)GetF(GetF(Janitor, "Removed"), "Merged") == 1 && RemovedBy("items").Sum() == 0, "counted as merged, not removed");
         Run(60);
-        Check(Logged("[INFO] [FeatherLab] Merged 1 ammo box into others."), "console line");
+        Check(Logged("[INFO] [FeatherLab] Cleanup: 1 ammo box merged."), "console line");
 
         Start();
         var p1 = new AmmoPickup(ItemType.Ammo9x19, V(0, 300, 0), 10, true);
@@ -997,7 +1011,50 @@ public static partial class Harness
         Check(DropsCount == 1, "later deaths still work");
         ServerEvents.RaiseRoundRestarted();
         Check(DropsCount == 0, "round restart: forgotten");
-        Check(Status().Contains("Ammo boxes recognised as dropped by players: 0."), "status shows the count");
+    }
+
+    // ---- featherlab sweep ----------------------------------------------------------------------------------------------
+    static void SweepTest()
+    {
+        Console.WriteLine("== featherlab sweep: its answer is about that cleanup and nothing else");
+        var admin = new FakeSender { Perms = PlayerPermissions.FacilityManagement };
+        Action<int> more = n => { for (int i = 0; i < n; i++) Item(V(i % 50, 0, 5 + i / 50)); };
+        Func<List<string>> said = () => Logger.Lines.Where(l => l.Contains("] Cleanup: ")).Select(l => l.Substring(l.IndexOf("Cleanup: ") + 9)).ToList();
+        Start();
+        Human(V(0, 300, 0));
+        Run(5);
+        Decontamination.Done = true;
+        more(3);
+        Run(8);
+        more(2);
+        Run(8);
+        Check(Pickup.All.Count == 0 && string.Join("|", said().ToArray()) == "3 items removed (in sealed zones).", "3 items removed: said at once; 2 more: only every five minutes");
+        Command(admin, "featherlab", "sweep");
+        Run(0.2);
+        Check(LastCommandOk && string.Join("|", said().Skip(1).ToArray()) == "2 items removed (in sealed zones).|there was nothing to remove.", "sweep: the 2 of before in a line of their own, and there is nothing else: " + string.Join(" ", said().ToArray()));
+        more(4);
+        Command(admin, "featherlab", "sweep");
+        Run(0.2);
+        Check(said().Last() == "4 items removed (in sealed zones).", "sweep with 4 items to remove: " + said().Last());
+        Reload(c => SetF(c, "LogCleanup", false));
+        int before = said().Count;
+        more(2);
+        Run(8);
+        more(1);
+        Command(admin, "featherlab", "sweep");
+        Run(0.2);
+        Check(said().Count == before + 1 && said().Last() == "1 item removed (in sealed zones).", "log_cleanup off: nothing but the answer");
+        more(100);
+        Run(5.1);
+        bool running = Pickup.All.Count > 0 && Pickup.All.Count < 100;
+        int left = Pickup.All.Count;
+        Command(admin, "featherlab", "sweep");
+        more(7);
+        Run(2);
+        Check(running && Pickup.All.Count == 0 && said().Last() == "7 items removed (in sealed zones).", "asked for in the middle of another cleanup (" + left + " of 100 left): the next one is the answer: " + said().Last());
+        Reload(c => { SetF(c, "CleanSealedZones", false); SetF(c, "CleanFallenItems", false); SetF(GetF(c, "BodyCleanup"), "Enabled", false); SetF(GetF(c, "ItemCleanup"), "Enabled", false); });
+        string r = Command(admin, "featherlab", "sweep");
+        Check(!LastCommandOk && r == "Every kind of cleanup is off in the settings, so nothing is removed.", "every cleanup off: " + r);
     }
 
     // ---- items hidden beyond the fog ----------------------------------------------------------------------------------
@@ -1016,7 +1073,7 @@ public static partial class Harness
         Managed = managed;
         Start();
         if (managed) Check(Ours && Transparent == false, "installed as the server's visibility manager (a subclass of the game's)");
-        else Check(Mirror.NetworkServer.aoi == null && Status().Contains("Items beyond the fog: waiting for the first player in the round."), "no player with a body yet: nothing changed on the server");
+        else Check(Mirror.NetworkServer.aoi == null && Row("Far items") == "waiting for the first player in the round", "no player with a body yet: nothing changed on the server");
         var near = Item(V(30, -300, 0));
         var mid = Item(V(46, -300, 0));
         var far = Item(V(80, -300, 0));
@@ -1155,7 +1212,7 @@ public static partial class Harness
         Frame(1.0 / 60);
         Check(!Ours && ReferenceEquals(Mirror.NetworkServer.aoi, GameAoi) && Sees(p0, gun80) && Sees(p0, hid) && Duplicates() == 0,
               "hide_items_beyond_fog: false: the game's own manager is back and every item is shown (none sent twice)");
-        Check(Status().Contains("Items beyond the fog: off."), "status: off");
+        Check(Row("Far items") == "off (hide_items_beyond_fog is off)", "status: off");
         Reload(c => { });
         Run(1);
         Check(Ours && !Sees(p0, gun80), "turned on again by a reload");
@@ -1177,8 +1234,8 @@ public static partial class Harness
             maxRebuilds = Math.Max(maxRebuilds, Mirror.NetworkServer.RebuildCalls - before);
         }
         Check(heap.All(x => crowd.All(p => !Sees(p, x))) && maxRebuilds <= 60 && maxRebuilds > 0, "300 far items hidden from 10 players, at most 60 rebuilds per frame (max " + maxRebuilds + ")");
-        string st = Status();
-        Check(st.Contains("Items beyond the fog: on: 300 items are hidden from at least one player (3000 copies not kept by players' games), 10 players get items hidden."), "status counts hidden items");
+        Check(Row("Far items") == "300 items beyond the fog left out, 3,000 copies on 10 games", "status counts hidden items: " + Row("Far items"));
+        Check(Row(Overview(), "Left out") == "300 far items", "and the overview: " + Row(Overview(), "Left out"));
         var forced = heap[0];
         forced.Base.FakeIdentity.visible = Mirror.Visibility.ForceShown;
         Run(1);
@@ -1206,7 +1263,7 @@ public static partial class Harness
         Run(1);
         Check(ReferenceEquals(Mirror.NetworkServer.aoi, foreign) && Sees(fp, f80) && LoggedCount("hide_items_beyond_fog does nothing on this server: its network visibility is managed by ForeignInterestManagement") == 1,
               "another plugin's visibility manager: left in place, nothing hidden, said once");
-        Check(Status().Contains("Items beyond the fog: not used: another plugin manages the server's network visibility."), "status says why");
+        Check(Row("Far items") == "does not work: another plugin manages what players are sent", "status says why");
 
         Start();
         var r80 = Item(V(80, -300, 0));
@@ -1235,8 +1292,111 @@ public static partial class Harness
         Check(ReferenceEquals(Mirror.NetworkServer.aoi, GameAoi) && Sees(ep, e80) && Logged("Items are no longer hidden beyond the fog until the next restart: InvalidOperationException. The items FeatherLab hid are shown again."),
               "...then hiding turns itself off, the game's manager is back, everything is shown");
         Run(1);
-        Check(ReferenceEquals(Mirror.NetworkServer.aoi, GameAoi) && Status().Contains("Items beyond the fog: off until the next restart (it failed, see the console)."), "and stays off");
+        Check(ReferenceEquals(Mirror.NetworkServer.aoi, GameAoi) && Row("Far items") == "does not work: it failed and is off until the next restart, see the console", "and stays off");
         Managed = ManagedByDefault;
+    }
+
+    // Players and items at random: the quick look at an item must never say no where the full question says yes, and what every
+    // player gets must follow from the distances alone.
+    static void FarItemsRandom(int seed, int people, bool managed)
+    {
+        Managed = managed;
+        Start(NoCleanup);
+        var rnd = new System.Random(seed);
+        Func<float, float> any = reach => (float)(rnd.NextDouble() * 2 - 1) * reach;
+        Func<Vector3> place = () => rnd.Next(5) == 0 ? V(any(150), 300 + any(4), any(150)) : V(any(95), -300 + any(6), any(95));
+        var players = new List<Player>();
+        var items = new List<Pickup>();
+        for (int i = 0; i < 150; i++)
+            items.Add(rnd.Next(4) == 0 ? Gun(place()) : Item(place(), rnd.Next(6) == 0 ? ItemType.Flashlight : ItemType.Medkit));
+        for (int i = 0; i < people; i++) players.Add(Human(place()));
+        Run(1);
+        object hiding = Hiding;
+        var maybe = T("ItemHiding").GetMethod("Maybe", All);
+        var changed = T("ItemHiding").GetMethod("Changed", All);
+        var entries = (System.Collections.IDictionary)GetF(hiding, "_entries");
+        int asked = 0, quick = 0, missed = 0, wrong = 0, looked = 0;
+        string first = null;
+        for (int round = 0; round < 60; round++)
+        {
+            for (int k = 0; k < 6; k++)
+            {
+                var p = players[rnd.Next(players.Count)];
+                switch (rnd.Next(12))
+                {
+                    case 0: p.Pos = place(); break;
+                    case 1:
+                        if (p.IsAlive) { Die(p); break; }
+                        p.FakeRole = RoleTypeId.ClassD; p.FakeTeam = Team.ClassD; p.FakeRoleBase = new GameObject("r").AddComponent<FakeFpcRole>();
+                        break;
+                    case 2: p.FakeNoclip = !p.FakeNoclip; break;
+                    case 3: if (p.FakeConn.isReady) Mirror.NetworkServer.FakeNotReady(p.FakeConn); else Mirror.NetworkServer.FakeReady(p.FakeConn); break;
+                    case 4: if (players.Count > 3) { p.Leave(); players.Remove(p); } break;
+                    case 5: players.Add(Human(place())); break;
+                    case 6: items.Add(rnd.Next(3) == 0 ? Gun(place()) : Item(place())); break;
+                    case 7: { var x = items[rnd.Next(items.Count)]; x.Destroy(); items.Remove(x); break; }
+                    case 8: { var x = items[rnd.Next(items.Count)]; x.Position = place(); break; }
+                    default:
+                        var to = p.Pos + V(any(7), 0, any(7));
+                        if (Math.Abs(to.x) < 95 && Math.Abs(to.z) < 95) p.Pos = to;
+                        break;
+                }
+                Frame(1.0 / 60);
+                foreach (System.Collections.DictionaryEntry kv in entries)
+                {
+                    var id = (Mirror.NetworkIdentity)kv.Key;
+                    string kind = GetF(kv.Value, "Kind").ToString();
+                    if (!id || kind != "Plain" && kind != "Light") continue;
+                    object at = id.transform.position;
+                    bool may = (bool)maybe.Invoke(hiding, new[] { kv.Value, at }), must = (bool)changed.Invoke(hiding, new[] { id, kv.Value, at });
+                    asked++;
+                    if (!may) quick++;
+                    if (!may && must) missed++;
+                }
+            }
+            Run(0.8);
+            foreach (var p in players)
+            {
+                if (!p.FakeConn.isReady) continue;
+                bool free = !p.IsAlive || p.FakeNoclip;
+                foreach (var x in items)
+                {
+                    bool light = x.Base is InventorySystem.Items.Firearms.FirearmPickup || x.Type == ItemType.Flashlight, high = p.Pos.y > 0;
+                    float reach = (light ? 25 : 0) + (high ? 68 : 34), d = Vector3.Distance(p.Camera.position, x.Position);
+#if SL15
+                    if (high) { reach = (light ? 25 : 0) + 60; d = Math.Abs(p.Camera.position.y - x.Position.y); }
+#endif
+                    looked++;
+                    bool sees = Sees(p, x);
+                    if (free ? sees : d < reach + 10 ? sees : d <= reach + 15 || !sees) continue;
+                    wrong++;
+                    if (first == null) first = "round " + round + ": a player at " + p.Pos + (free ? ", who gets everything," : "") + (sees ? " gets " : " does not get ") + x.Type + " at " + x.Position + ", " + d + " m away";
+                }
+            }
+        }
+        Check(missed == 0 && asked > 20000 && (people > 64 ? quick == 0 : quick > asked / 3), people + " players: the quick look never says no where the full question says yes (" + quick + " of " + asked + " questions answered by it" + (missed > 0 ? "; " + missed + " wrong" : "") + ")");
+        Check(wrong == 0, looked + " times a player and an item: he gets it exactly when it is near enough" + (first != null ? " (" + wrong + " wrong, the first in " + first + ")" : ""));
+        Check(Duplicates() == 0 && NoWarnings() && SafeCount() == 0, "nothing was sent twice, no errors");
+        Managed = ManagedByDefault;
+    }
+
+    static void FarItemsTest()
+    {
+        Console.WriteLine("== items hidden beyond the fog: players and items at random");
+        FarItemsRandom(1, 12, true);
+        FarItemsRandom(2, 24, false);
+        FarItemsRandom(3, 80, false);
+
+        Start(NoCleanup);
+        var far = Item(V(80, -300, 0));
+        var p = Human(V(0, -300, 0));
+        Run(1);
+        bool hidden = !Sees(p, far);
+        typeof(Mirror.NetworkIdentity).GetMethod("AddObserver", All).Invoke(far.Base.FakeIdentity, new object[] { p.FakeConn });
+        Run(0.1);
+        bool shown = Sees(p, far);
+        Run(4.5);
+        Check(hidden && shown && !Sees(p, far), "an item that another plugin shows to somebody by itself is hidden from him again within seconds");
     }
 
     // ---- a server without a visibility manager: everything but items goes Mirror's own way -----------------------------
@@ -1351,7 +1511,7 @@ public static partial class Harness
         Check(Mirror.NetworkServer.aoi == null && Sees(p, h80) && Logged("hide_items_beyond_fog is off: Mirror's NetworkServer.RebuildObserversDefault is not the code this FeatherLab was written for"),
               "nothing is hidden and nothing changed on the server; the console says why");
         Run(3);
-        Check(LoggedCount("hide_items_beyond_fog is off") == 1 && Status().Contains("Items beyond the fog: off until the next restart (Mirror's NetworkServer.RebuildObserversDefault is not"), "once, and the status says it too");
+        Check(LoggedCount("hide_items_beyond_fog is off") == 1 && Row("Far items").StartsWith("does not work: Mirror's NetworkServer.RebuildObserversDefault is not"), "once, and the status says it too");
         Managed = ManagedByDefault;
     }
 
@@ -1441,7 +1601,7 @@ public static partial class Harness
         Reload(c => { });
         Check(Plug.IsTransparent, "turning them on by a reload does not change what the server was told");
         Check(Logged("stay off until the next restart"), "warning: they stay off until a restart");
-        Check(Status().Contains("stay off until the server restarts"), "status says so too");
+        Check(Row("Old items") == "off until the next restart, because body and item cleanup were off when the server started" && Row("Old bodies") == Row("Old items"), "status says so too");
         Run(700);
         Check(!gun.Destroyed, "and they really do nothing (700 s)");
 
@@ -1463,10 +1623,10 @@ public static partial class Harness
         Reload(c => { });
         Run(10);
         Check(gun.Destroyed, "turned on again: allowed, the server was flagged non-transparent at startup");
-        Check(Logged("Settings now: "), "reloads are logged");
+        Check(Logged("[INFO] [FeatherLab] Settings: "), "reloads are logged, with what has changed");
 
         Start(c => SetF(Sub(c, "ItemCleanup"), "Enabled", false));
-        Check(!Transparent && Logged("body or item cleanup is on"), "body cleanup alone is enough to not be transparent");
+        Check(!Transparent && Row("Transparent").Contains("body or item cleanup is on"), "body cleanup alone is enough to not be transparent");
         Start(c => { SetF(Sub(c, "HitRegistration"), "Enabled", false); SetF(Sub(c, "BodyCleanup"), "Enabled", false); SetF(Sub(c, "ItemCleanup"), "Categories", new List<string>()); SetF(Sub(c, "ItemCleanup"), "MergeAmmoWithin", 0f); });
         Check(Transparent, "item cleanup with nothing to do (no categories, no merging): transparent");
     }
@@ -1491,9 +1651,9 @@ public static partial class Harness
         Run(30);
         Round.InProgress = false;
         ServerEvents.RaiseRoundRestarted();
-        Check(Logged("Round report ("), "round report written at round restart");
-        string report = Logger.Lines.Last(l => l.Contains("Round report"));
-        Check(report.Contains("Cleanup: removed 1 item and 0 bodies (sealed zones 1).") && report.Contains("TPS average"), "report has frame figures and cleanup: " + report.Substring(report.IndexOf("Round report")));
+        Check(Logged("Round over after "), "round report written at round restart");
+        string report = RoundReport();
+        Check(Row(report, "Cleanup") == "1 item removed (in sealed zones)" && Row(report, "TPS").Contains(" on average, slowest second "), "report has frame figures and cleanup: " + report);
         Check((int)GetF(Janitor, "Passes") == 0 && Removed("items") == 0, "counters cleared for the next round");
         ServerEvents.RaiseWaitingForPlayers();
         Run(5);
@@ -1502,10 +1662,10 @@ public static partial class Harness
         Start(c => SetF(Sub(c, "Monitor"), "RoundReport", false));
         Run(10);
         ServerEvents.RaiseRoundRestarted();
-        Check(!Logged("Round report"), "round_report: false writes no report");
+        Check(!Logged("Round over"), "round_report: false writes no report");
 
         Plug.Disable();
-        Check(!(bool)GetF(T("Core"), "Enabled") && ((UnityEngine.Object)Driver).FakeDestroyed && ServerEvents.Subscribers == 0 && PlayerEvents.Subscribers == 0, "disable: driver destroyed, events unsubscribed");
+        Check(!(bool)GetF(T("Core"), "Enabled") && ((UnityEngine.Object)Driver).FakeDestroyed && ServerEvents.Subscribers == 0 && PlayerEvents.Subscribers == 0 && ServerEvents.FreezeSubscribers + PlayerEvents.FreezeSubscribers + Application.FakeQuitters == 0, "disable: driver destroyed, events unsubscribed");
         Plug = null;
     }
 
@@ -1552,10 +1712,10 @@ public static partial class Harness
         Check((int)GetF(GetF(Monitor, "Round"), "Hitches") == 3, "frames over 250 ms counted: 3");
         SetMirror(0.0005, 0.0015, 0.008);
         Run(2);
-        Check(Status().Contains("Load: busy at least 8.0 ms per frame (48% of the 16.7 ms a frame may take at 60 TPS; the end of the frame is not measured), network receive 0.50 ms, network send 1.50 ms"),
-            "without the marks in the frame: status shows Mirror's own figure for the load, says that it is not all of it, and Mirror's receive and send times");
-        string st = Status();
-        Check(st.Contains("Server now: 60.0 TPS (target 60), 1 player") && st.Contains("This round so far:"), "status shows TPS and the round so far");
+        Check(LoadRow.StartsWith("at least 8.0 of 16.7 ms per frame (48%); the end of the frame is not measured"),
+            "without the marks in the frame: status shows Mirror's own figure for the load and says that it is not all of it: " + LoadRow);
+        string st = Overview();
+        Check(Row(st, "TPS").StartsWith("60.0 of 60; last ") && Row(st, "Players").StartsWith("1") && st.Contains("\nTHIS ROUND, "), "status shows TPS and the round so far: " + Row(st, "TPS"));
         p.Destroyed = true;
         Run(3);
         Check(!(bool)GetF(Monitor, "Measuring"), "players gone: measuring stops");
@@ -1569,7 +1729,7 @@ public static partial class Harness
         Start(c => SetF(Sub(c, "Monitor"), "SummaryEveryMinutes", 1));
         Human(V(0, 300, 0));
         Run(70);
-        Check(Logged("[INFO] [FeatherLab] Last 1 min 0 s: 60.0 TPS average"), "summary_every_minutes: 1 writes a summary each minute");
+        Check(Logged("[INFO] [FeatherLab] Last 1 min: 60.0 TPS on average, "), "summary_every_minutes: 1 writes a summary each minute");
     }
 
     static void Commands()
@@ -1583,8 +1743,11 @@ public static partial class Harness
         Start();
         Human(V(0, 300, 0));
         Run(10);
-        string st = Status();
-        Check(LastCommandOk && st.StartsWith("FeatherLab " + Version + " (not transparent: body or item cleanup is on and hit registration is on)"), "featherlab: status");
+        string st = Command(new FakeSender(), "featherlab", "details");
+        Check(LastCommandOk && st.StartsWith("FeatherLab " + Version + " for SCP:SL " + GameVersion + ": ") && Row("Transparent") == "no: body or item cleanup is on and hit registration is on", "featherlab details: " + st.Split('\n')[0]);
+        Console.WriteLine(string.Join("\n", st.Split('\n').Select(l => "      > " + l).ToArray()));
+        st = Command(new FakeSender(), "featherlab");
+        Check(LastCommandOk && st.StartsWith("FeatherLab " + Version + " for SCP:SL " + GameVersion + ": ") && st.Contains("\n\nSERVER NOW\nTPS         ") && st.Contains("\n\nWHAT FEATHERLAB DOES\n"), "featherlab: the overview");
         Console.WriteLine(string.Join("\n", st.Split('\n').Select(l => "      > " + l).ToArray()));
         string r = Command(new FakeSender(), "featherlab", "sweep");
         Check(!LastCommandOk && r.Contains("Required permission: FacilityManagement"), "sweep without FacilityManagement: refused");
@@ -1601,7 +1764,7 @@ public static partial class Harness
         var names = (ICommand)Activator.CreateInstance(T("FeatherLabCommand"));
         Check(names.Command == "featherlab" && names.Aliases.SequenceEqual(new[] { "fl" }), "its name and its short name");
         r = Command(new FakeSender(), "featherlab", "bogus");
-        Check(!LastCommandOk && r.Contains("Unknown option"), "unknown option: refused with help");
+        Check(!LastCommandOk && r.StartsWith("There is no \"featherlab bogus\".") && r.Contains("featherlab details"), "unknown option: refused with help");
         Plug.Disable();
         r = Command(new FakeSender(), "featherlab");
         Check(r == "FeatherLab is not enabled.", "plugin disabled: says so");
@@ -1636,9 +1799,9 @@ public static partial class Harness
         Check(Logged("config.yml: body_cleanup.remove_after_seconds: 100000 is outside 60 to 86400; using 86400."), "age lowered to a day");
 
         Start(c => { SetF(c, "ItemCleanup", null); SetF(c, "BodyCleanup", null); SetF(c, "Monitor", null); });
-        Check(!Transparent && NoWarnings() && Logged("bodies removed after 300 s (eaten ones after 60 s), at most 30 bodies, items removed after 300 s, at most 150 items, ammo merged within 3 m"), "empty sections: defaults, no warnings");
+        Check(!Transparent && NoWarnings() && SettingsText.Contains("bodies removed after 300 s (eaten ones after 60 s), at most 30 bodies, items removed after 300 s, at most 150 items, ammo merged within 3 m"), "empty sections: defaults, no warnings");
         Start(c => SetF(Sub(c, "BodyCleanup"), "EatenRemoveAfterSeconds", 0));
-        Check(Logged("bodies removed after 300 s, at most 30 bodies,"), "eaten_remove_after_seconds: 0 = like other bodies");
+        Check(SettingsText.Contains("bodies removed after 300 s, at most 30 bodies,"), "eaten_remove_after_seconds: 0 = like other bodies");
 
         if (Plug != null) { Plug.Disable(); Plug = null; }
         ResetWorld(); ResetFeatherLabStatics(); BuildMap();
@@ -1661,7 +1824,7 @@ public static partial class Harness
         Plug.LoadConfigs();
         pt.GetField("FakeThrow").SetValue(null, false);
         Plug.Enable();
-        Check(Logged("[ERROR] [FeatherLab] Could not load config.yml, using the defaults") && Logged("FeatherLab " + Version + " enabled"), "config directory failure: error logged, defaults used, plugin still enabled");
+        Check(Logged("[ERROR] [FeatherLab] Could not load config.yml, using the defaults") && Logged("FeatherLab " + Version + " for SCP:SL " + GameVersion + " is on."), "config directory failure: error logged, defaults used, plugin still enabled");
     }
 
     static void Failures_()
@@ -1675,7 +1838,7 @@ public static partial class Harness
         Run(20);
         Check(AlivePickups(good) == 0 && AlivePickups(bad) == 4, "a broken item does not stop the others");
         Check(LoggedCount("item check failed") == 3 && Logged("further failures of this part are only counted"), "the failure is logged 3 times, then only counted");
-        Check(Status().Contains("Errors: ") && !Status().Contains("Errors: none"), "status shows the error count");
+        Check(Row("Errors") == "16 (item check 16)" && Row(Overview(), "Errors") == Row("Errors"), "status shows the error count: " + Row("Errors"));
     }
 
     static void VariantNo079()
@@ -1701,7 +1864,7 @@ public static partial class Harness
         Run(2);
         Check(LoggedCount("Items are no longer hidden beyond the fog until the next restart: TypeLoadException.") == 1 && Sees(p, far) &&
               Mirror.NetworkServer.aoi.GetType().Name == "ForeignInterestManagement", "hiding turns itself off with one warning; the server's manager is untouched, items are sent as before");
-        Check(Status().Contains("Items beyond the fog: off until the next restart (it failed, see the console)."), "status says so");
+        Check(Row("Far items") == "does not work: it failed and is off until the next restart, see the console", "status says so");
     }
 
     static void CleanupVariant()
@@ -1714,7 +1877,7 @@ public static partial class Harness
         Run(310);
         Check(seen.Destroyed && !near.Destroyed, "no sight test: an item in sight is no longer kept by it; keep_distance still keeps the near one");
         Check(LoggedCount("keep_in_sight cannot be tested on this server") == 1 && LoggedCount("sight test failed") == 1, "warned once");
-        Check(Status().Contains("Sight test: not available on this server"), "status says so");
+        Check(Row("Sight").StartsWith("does not work: what players can see cannot be found out here"), "status says so");
 
         Start();
         var bodies = Enumerable.Range(0, 3).Select(i => new Ragdoll(V(i * 5, -300, 0))).ToList();
@@ -1744,7 +1907,7 @@ public static partial class Harness
         var items = Enumerable.Range(0, 5).Select(i => Item(V(i, 0, 5))).ToList();
         Decontamination.Done = true;
         Run(12);
-        string st = Status();
+        string st = Overview();
         Check(AlivePickups(items) == 0 && st.Contains("TPS") && !st.Contains("Mirror"), "cleanup and status work without it");
         Check(LoggedCount("network timing failed") == 1, "reported once, then no longer read");
     }
@@ -1761,7 +1924,7 @@ public static partial class Harness
         Check(DC.ClientGas, "decontamination finishes: the game switches the gas on");
         Run(1.5);
         Check(DC.FakeStatus == DecontaminationController.DecontaminationStatus.Forced && DC.ClientGas, "players' gas stays on before the delay");
-        Check(Status().Contains("Decontamination gas: on, turns off in "), "status shows the countdown");
+        Check(Row("Gas").StartsWith("on, turns off in "), "status shows the countdown");
         Run(57);
         Check(DC.FakeStatus == DecontaminationController.DecontaminationStatus.Forced, "still on 58 s after decontamination finished");
         Run(3);
@@ -1775,7 +1938,7 @@ public static partial class Harness
         Check(DoorEventOpenerExtension.Events.SequenceEqual(new[] { DoorEventOpenerExtension.OpenerEventType.DeconFinish, DoorEventOpenerExtension.OpenerEventType.DeconReset, DoorEventOpenerExtension.OpenerEventType.DeconFinish }),
             "door events: the game's DeconFinish, DeconReset from the status, DeconFinish again from FeatherLab");
         Check(Logged("[INFO] [FeatherLab] Light Containment decontamination gas turned off for everyone"), "console line");
-        Check(Status().Contains("Decontamination gas: off for "), "status shows it is off");
+        Check(Row("Gas").StartsWith("off for "), "status shows it is off");
         Check(Transparent, "still transparent: no gameplay change");
         Run(30);
         Check(DC.FakeStatus == DecontaminationController.DecontaminationStatus.Disabled && DC.StatusSets == 2, "stays off; no further status changes (30 s)");
@@ -1796,8 +1959,8 @@ public static partial class Harness
         Check((int)GetF(Gas, "OffCount") == 2 && (int)GetF(Gas, "BackOnCount") == 1, "counted: off twice, back on once");
         Round.InProgress = false;
         ServerEvents.RaiseRoundRestarted();
-        string report = Logger.Lines.Last(l => l.Contains("Round report"));
-        Check(report.Contains("Decontamination gas turned off 2 times (switched back on 1 time because a living player got in)."), "round report mentions it");
+        string report = RoundReport();
+        Check(Row(report, "Gas") == "turned off 2 times, and on again 1 time because a living player got in", "round report mentions it");
     }
 
     static void GasWaits()
@@ -1808,7 +1971,7 @@ public static partial class Harness
         Decontamination.Done = true;
         Run(120);
         Check(DC.FakeStatus == DecontaminationController.DecontaminationStatus.Forced, "a living player inside Light Containment: gas stays on (120 s)");
-        Check(Status().Contains("Decontamination gas: on, waiting (a living player is in Light Containment)"), "status says why");
+        Check(Row("Gas").StartsWith("on, waiting (a living player is in Light Containment)"), "status says why");
         d.FakeTeam = Team.Dead; d.FakeRole = RoleTypeId.Spectator;
         double took = RunUntil(() => DC.FakeStatus == DecontaminationController.DecontaminationStatus.Disabled, 3);
         Check(took >= 0 && took <= 1.1, "the player died: off at the next check (" + took.ToString("0.00") + " s)");
@@ -1829,7 +1992,7 @@ public static partial class Harness
         Decontamination.Done = true;
         Run(70);
         Check(DC.FakeStatus == DecontaminationController.DecontaminationStatus.Forced, "SCP-079 looking through a Light Containment camera: gas stays on");
-        Check(Status().Contains("waiting (SCP-079 is looking through a Light Containment camera)"), "status says why");
+        Check(Row("Gas").Contains("waiting (SCP-079 is looking through a Light Containment camera)"), "status says why");
         SetCamera((Scp079Role)cam.FakeRoleBase, V(0, -300, 0));
         Run(2);
         Check(DC.FakeStatus == DecontaminationController.DecontaminationStatus.Disabled, "SCP-079 looks elsewhere: off");
@@ -1926,7 +2089,7 @@ public static partial class Harness
         Decontamination.Done = true;
         Run(120);
         Check(DC.FakeStatus == DecontaminationController.DecontaminationStatus.Forced && DC.StatusSets == 1, "0: nothing is changed at all");
-        Check(Status().Contains("Decontamination gas: left on (decontamination_gas_off_after_seconds is 0)"), "status says so");
+        Check(Row("Gas") == "off (decontamination_gas_off_after_seconds is 0)", "status says so");
 
         Start(c => SetF(c, "DecontaminationGasOffAfterSeconds", 5));
         Check(Logged("config.yml: decontamination_gas_off_after_seconds: 5 is outside 10 to 3600; using 10."), "below 10: raised to 10");
@@ -1960,7 +2123,7 @@ public static partial class Harness
         Run(32);
         Check(DC.FakeStatus == DecontaminationController.DecontaminationStatus.Forced && DC.ElevatorsLocked && DC.FinishCount == 2,
             "relocking the elevators fails: decontamination is forced again at once (zone sealed by the game)");
-        Check(Logged("decontamination_gas_off is turned off until the next restart") && Status().Contains("Decontamination gas: unavailable"), "the feature turns itself off and says so");
+        Check(Logged("decontamination_gas_off is turned off until the next restart") && Row("Gas").StartsWith("does not work: "), "the feature turns itself off and says so");
         Run(70);
         Check(DC.FakeStatus == DecontaminationController.DecontaminationStatus.Forced, "and stays off");
 
@@ -1998,14 +2161,14 @@ public static partial class Harness
         var c = new LightSourceToy(LightShadows.None);
         Run(10);
         Check(a.FakeShadows == LightShadows.None && b.FakeShadows == LightShadows.None && c.FakeShadows == LightShadows.None, "keep_light_toy_shadows: false: their shadows are turned off");
-        Check(Status().Contains("Light toys: 3, 0 casting shadows (keep_light_toy_shadows is false; FeatherLab turned off the shadows of 2 lights)."), "status says so");
+        Check(Row("Lights") == "3 light toys, 0 of them with shadows; FeatherLab turned 2 off", "status says so");
         Start();
         a = new LightSourceToy(LightShadows.Soft);
         b = new LightSourceToy(LightShadows.Hard);
         c = new LightSourceToy(LightShadows.None);
         Run(10);
         Check(LightSourceToy.Sets == 0, "on by default: shadows untouched");
-        Check(Status().Contains("Light toys: 3, 2 casting shadows (every shadow-casting light costs each player frames; keep_light_toy_shadows: false turns their shadows off)."), "status counts them and explains");
+        Check(Row("Lights") == "3 light toys, 2 of them with shadows. Each costs every player frames: keep_light_toy_shadows: false turns them off", "status counts them and explains");
         Check(Monitor_Objects().Contains("3 admin toys"), "admin toys appear in the object counts");
         Pickup rolls = Item(V(0, 0, 0)), lies = Item(V(1, 0, 0)), hangs = Item(V(2, 0, 0)), plain = Item(V(3, 0, 0));
         rolls.FakeBody = new Rigidbody(); lies.FakeBody = new Rigidbody { FakeSleeping = true }; hangs.FakeBody = new Rigidbody { isKinematic = true };
@@ -2023,7 +2186,7 @@ public static partial class Harness
         gone.Destroyed = true;
         Run(6);
         Check(later.FakeShadows == LightShadows.None && gone.FakeShadows == LightShadows.Soft, "a light spawned later is handled within a pass; destroyed toys are skipped");
-        Check(Status().Contains("FeatherLab turned off the shadows of 501 lights"), "status");
+        Check(Row("Lights").EndsWith("FeatherLab turned 501 off"), "status");
         lights[0].FakeShadows = LightShadows.Hard;
         lights[0].ShadowType = LightShadows.Hard;
         Reload(cfg => SetF(cfg, "KeepLightToyShadows", true));
@@ -2084,7 +2247,7 @@ public static partial class Harness
         Check(!moving.IsStatic, "a toy that moves every 2 s never is");
         Check(!wp.IsStatic && !cam.IsStatic, "waypoint and SCP-079 camera toys are never touched");
         Check(own.IsStatic && AdminToy.StaticSets == 2 && ToysOurs == 2, "a toy its plugin made static is left alone (2 changes, both FeatherLab's)");
-        Check(Status().Contains("Admin toys: 6, 3 of them static (2 made static by FeatherLab; 3 static ones switched off on the server)."), "status: " + Line(Status(), "Admin toys"));
+        Check(Row("Toys") == "6, 3 of them static, 2 by FeatherLab; 3 static ones rest on the server", "status: " + Row("Toys"));
 
         still.FakeTransform.FakePos = V(1, 2, 4);
         double took = RunUntil(() => !still.IsStatic, 1);
@@ -2170,7 +2333,7 @@ public static partial class Harness
         Check(ToysOurs == 1496 && (int)GetP(Toys, "Watched") == 1498, "destroyed toys are forgotten (" + ToysOurs + " ours, " + GetP(Toys, "Watched") + " watched)");
         foreach (var t in many) t.FakeDestroy();
         ServerEvents.RaiseRoundRestarted();
-        Check(Logged("Admin toys made static: 1500 (made non-static again because they moved: 2)."), "round report: " + Line(string.Join("\n", Logger.Lines.ToArray()), "Round report"));
+        Check(Row(RoundReport(), "Toys") == "1,500 made static, 2 of them moved again", "round report: " + Row(RoundReport(), "Toys"));
         Run(2);
         Check(ToysOurs == 0 && (int)GetP(Toys, "Watched") == 0 && NoWarnings(), "the map is gone: nothing left, no errors");
 
@@ -2185,7 +2348,7 @@ public static partial class Harness
         Check(!r1.IsStatic && !r2.IsStatic && r3.IsStatic && AdminToy.StaticSets == sets + 2, "set to 0 by a reload: FeatherLab's static toys are non-static again, others untouched");
         Check(Logged("2 admin toys made non-static again."), "logged");
         Run(40);
-        Check(!r1.IsStatic && Status().Contains("static_toys_after_seconds is 0, so toys that stand still stay non-static"), "0: nothing made static; status says so");
+        Check(!r1.IsStatic && Row("Toys").Contains("(static_toys_after_seconds is 0, so FeatherLab makes none static)"), "0: nothing made static; status says so");
         Reload(c => SetF(c, "StaticToysAfterSeconds", 30));
         Run(32);
         Check(r1.IsStatic && r2.IsStatic, "turned on again by a reload");
@@ -2218,7 +2381,7 @@ public static partial class Harness
         Transform.Throw = null;
         var f3 = new AdminToy();
         Run(40);
-        Check(!f3.IsStatic && Status().Contains("static_toys_after_seconds is off until the next restart"), "and stays off; status says why");
+        Check(!f3.IsStatic && Row("Toys").Contains("static_toys_after_seconds is off until the next restart"), "and stays off; status says why");
         Start(Toys30);
         AdminToy.ListThrow = new InvalidOperationException("fake list failure");
         var f4 = new AdminToy();
@@ -2262,16 +2425,16 @@ public static partial class Harness
         Run(10);
         FakeGcs++;
         Frame(0.3);
-        Check(Logged("A server frame took 300 ms; a garbage collection ran during it. 1 player"), "a slow frame with a garbage collection says so");
+        Check(Logged("A server frame took 300 ms (with a garbage collection). 1 player"), "a slow frame with a garbage collection says so");
         Run(2);
         FakeGcs++;
         Run(2);
-        string st = Status();
-        Check(st.Contains("2 garbage collections in the last ") && st.Contains("managed heap "), "status: collections in the last minute and the heap");
+        string st = Row(Overview(), "Memory");
+        Check(st.Contains(" MB; 2 garbage collections in the last "), "status: collections in the last minute and the heap: " + st);
         Round.InProgress = false;
         ServerEvents.RaiseRoundRestarted();
-        string report = Logger.Lines.Last(l => l.Contains("Round report"));
-        Check(report.Contains("2 garbage collections (1 in slow frames)") && report.Contains("Managed heap up to"), "round report counts them");
+        string report = RoundReport();
+        Check(Row(report, "Memory").StartsWith("up to ") && Row(report, "Memory").EndsWith(" MB; 2 garbage collections"), "round report counts them");
 
         Start();
         Human(V(0, 300, 0));
@@ -2279,8 +2442,8 @@ public static partial class Harness
         Run(10);
         Round.InProgress = false;
         ServerEvents.RaiseRoundRestarted();
-        report = Logger.Lines.Last(l => l.Contains("Round report"));
-        Check(report.Contains("busy at least 12.0 ms per frame (72% of the 16.7 ms a frame may take at 60 TPS; the end of the frame is not measured) on average"), "round report: how busy the server was");
+        report = RoundReport();
+        Check(Row(report, "Load") == "at least 12.0 of 16.7 ms per frame (72%); the end of the frame is not measured", "round report: how busy the server was");
 
         Start();
         Human(V(0, 300, 0));
@@ -2376,17 +2539,23 @@ public static partial class Harness
         SetF(T("Clock"), "Source", (Func<long>)(() => Now));
         SetF(T("Clock"), "Frequency", Freq);
         SetF(T("Monitor"), "GcCount", (Func<int>)(() => FakeGcs));
+        // Its thread would watch in real time while the scenarios run in simulated time. Freeze.cs looks in its place.
+        SetF(T("FreezeLog"), "Threaded", false);
         LabApi.Loader.ConfigurationLoader.FakeConfigs = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(args[0])), "configs");
         if (Directory.Exists(LogFolder)) Directory.Delete(LogFolder, true);
         RememberStatics();
         Logger.Echo = args.Contains("-v");
-        // Some scenarios by their methods' names, while working on them: -only AnimationRateTest,PlayersTest
+        // Some scenarios by their methods' names, while working on them: -only AnimationRateTest,PlayersTest,ItemHidingTest:true
         int only = Array.IndexOf(args, "-only");
         if (args.Contains("-updates") || only >= 0)
         {
             LoopAtStart = only < 0 ? (Action)null : BuildLoop;
             if (only < 0) UpdatesOnly();
-            else foreach (string name in args[only + 1].Split(',')) typeof(Harness).GetMethod(name, All).Invoke(null, null);
+            else foreach (string name in args[only + 1].Split(','))
+            {
+                string[] named = name.Split(':');
+                typeof(Harness).GetMethod(named[0], All).Invoke(null, named.Length > 1 ? new object[] { bool.Parse(named[1]) } : null);
+            }
             Console.WriteLine(Failures == 0 ? "== all " + Checks + " checks passed" : "== " + Failures + " of " + Checks + " checks FAILED");
             return Failures == 0 ? 0 : 1;
         }
@@ -2407,15 +2576,19 @@ public static partial class Harness
             ItemCleanup();
             AmmoMerge();
             AmmoDropsTest();
+            SweepTest();
             ItemHidingTest(true);
             ItemHidingTest(false);
             NoManagerTest();
+            FarItemsTest();
             BodyCleanup();
             Transparency();
             Lifecycle();
             PerFrame();
             MonitorTests();
             Commands();
+            AnswersTest();
+            MachineTest();
             ConfigChecks();
             Failures_();
 #if !SL15
@@ -2431,6 +2604,7 @@ public static partial class Harness
             HitsNoHarmony();
             TransparencyAskedEarly();
             DataLogTest();
+            FreezeLogTest();
             UpdatesOnly();
         }
         Console.WriteLine(Failures == 0 ? "== all " + Checks + " checks passed" : "== " + Failures + " of " + Checks + " checks FAILED");

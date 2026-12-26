@@ -22,14 +22,19 @@ namespace FeatherLab
         /// <summary>A difference this many times as large as its standard error is not chance.</summary>
         internal const double Sure = 3.5;
 
-        private readonly int _ways;
+        private readonly int _ways, _most;
+        private readonly double _even;
         private readonly double[] _block = new double[Count], _round, _sum, _squares;
         private int _at, _frame;
         private double _first;
 
-        public FrameTrial(int ways)
+        /// <param name="most">The trial ends after this many rounds in any case.</param>
+        /// <param name="even">It also ends once it is certain that the other way (with two of them) does not take longer by more than this part of a frame; NaN: that is of no interest.</param>
+        public FrameTrial(int ways, int most = Most, double even = double.NaN)
         {
             _ways = ways;
+            _most = most;
+            _even = even;
             _round = new double[ways];
             _sum = new double[ways];
             _squares = new double[ways];
@@ -127,7 +132,16 @@ namespace FeatherLab
             bool allWorse = true;
             for (int i = 1; i < _ways; i++)
                 if (Saved(i) + Sure * Error(i) >= 0) allWorse = false;
-            Done = allWorse || Rounds >= Most || Saved(Best) > Sure * Error(Best);
+            Done = allWorse || Rounds >= _most || Saved(Best) > Sure * Error(Best) || _ways == 2 && NoWorse(_even);
         }
+
+        /// <summary>With two ways: the other one certainly does not keep the main thread busy for longer than this part of a frame.</summary>
+        public bool NoWorse(double even)
+        {
+            return Rounds >= Fewest && Saved(1) - Fairly * Error(1) > -even * First;
+        }
+
+        /// <summary>What a difference is at least, in standard errors, to be believed when little depends on it.</summary>
+        private const double Fairly = 2;
     }
 }

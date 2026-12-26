@@ -112,12 +112,12 @@ namespace FeatherLab
                 }
             }
             if (found == _guests && Same(cedMod, _cedMod)) return null;
-            Part();
+            PartWays();
             if (found == Guests.None) return null;
             string problem = Join(cedMod);
             if (problem != null)
             {
-                Part();
+                PartWays();
                 return "another plugin (" + ((found & Guests.CedMod) != 0 ? "CedMod" : "EXILED") + ") changes " + _code[0].Name + ", and " + problem;
             }
             _guests = found;
@@ -158,7 +158,7 @@ namespace FeatherLab
         }
 
         /// <summary>Takes FeatherLab's transpilers off again. The other plugins' patches stay.</summary>
-        private static void Part()
+        private static void PartWays()
         {
             _guests = Guests.None;
             _cedMod = null;

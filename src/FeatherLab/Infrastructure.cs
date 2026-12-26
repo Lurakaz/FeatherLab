@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Text;
 using LabApi.Features.Console;
 
 namespace FeatherLab
@@ -172,13 +173,33 @@ namespace FeatherLab
             if (double.IsNaN(seconds) || seconds < 0) seconds = 0;
             long s = (long)Math.Round(seconds);
             if (s < 60) return s.ToString(C) + " s";
-            if (s < 3600) return (s / 60).ToString(C) + " min " + (s % 60).ToString(C) + " s";
-            return (s / 3600).ToString(C) + " h " + (s % 3600 / 60).ToString(C) + " min";
+            if (s < 3600) return (s / 60).ToString(C) + " min" + (s % 60 == 0 ? "" : " " + (s % 60).ToString(C) + " s");
+            return (s / 3600).ToString(C) + " h" + (s % 3600 / 60 == 0 ? "" : " " + (s % 3600 / 60).ToString(C) + " min");
         }
 
         public static string Count(int n, string one, string many)
         {
-            return n.ToString(C) + " " + (n == 1 ? one : many);
+            return n.ToString("N0", C) + " " + (n == 1 ? one : many);
+        }
+
+        /// <summary>"2 processors", "1.5 processors".</summary>
+        public static string Cores(double n)
+        {
+            return n.ToString("0.##", C) + (n == 1 ? " processor" : " processors");
+        }
+
+        /// <summary>"a", "a and b", "a, b and c".</summary>
+        public static string List(IList<string> parts)
+        {
+            if (parts.Count == 0) return "";
+            var sb = new StringBuilder(parts[0]);
+            for (int i = 1; i < parts.Count; i++) sb.Append(i == parts.Count - 1 ? " and " : ", ").Append(parts[i]);
+            return sb.ToString();
+        }
+
+        public static string Mb(long bytes)
+        {
+            return F(bytes / (1024.0 * 1024.0), "0") + " MB";
         }
     }
 }

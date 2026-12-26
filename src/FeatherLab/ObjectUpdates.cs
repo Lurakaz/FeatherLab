@@ -506,11 +506,11 @@ namespace FeatherLab
             if (++_errors == MaxErrors) GiveUp("it failed (" + e.GetType().Name + ": " + e.Message + ")");
         }
 
-        public static string Describe(Settings s)
+        public static Part Tell(Settings s)
         {
-            if (!s.FastObjects) return "the game's own (fast_object_updates is off)";
-            if (!_on) return "the game's own (" + (_why ?? "not started yet") + ")";
-            return "FeatherLab's" + (double.IsNaN(_changedAverage) ? "" : ", " + Fmt.F(_changedAverage, "0.0") + " of " + _seen.ToString(Fmt.C) + " objects changed per frame");
+            if (!s.FastObjects) return Part.Off("fast_object_updates is off");
+            if (!_on) return _why == null ? Part.Waits("not started yet") : Part.Broken(_why);
+            return Part.Works("only the changed ones are gone through" + (double.IsNaN(_changedAverage) ? "" : ": " + Fmt.F(_changedAverage, "0.0") + " of " + _seen.ToString("N0", Fmt.C) + " per frame"));
         }
     }
 
@@ -520,7 +520,10 @@ namespace FeatherLab
         // __0: the method's first argument, whatever its name.
         public static bool Prefix(NetworkConnectionToClient __0)
         {
-            return ObjectUpdates.Broadcast(__0);
+            Core.Own = "object updates";
+            bool theirs = ObjectUpdates.Broadcast(__0);
+            Core.Own = null;
+            return theirs;
         }
     }
 }

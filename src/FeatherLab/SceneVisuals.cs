@@ -283,13 +283,13 @@ namespace FeatherLab
             _mapAt = _nextScan = _nextPrune = 0;
         }
 
-        /// <summary>Null when the line above it in the status says everything.</summary>
-        public string Describe(Settings s)
+        /// <summary>Null: there is nothing to say that <see cref="ServerVisuals"/> has not said.</summary>
+        public Part? Tell(Settings s)
         {
             if (!s.SkipServerVisuals || _dedicated == false) return null;
-            if (_broken) return "Screens, turning parts and guns: left on (see the warning in the console)";
-            return "Also off: " + Fmt.Count(_screens.Off.Count, "screen", "screens") + " and " + Fmt.Count(_turning.Off.Count, "turning part", "turning parts") + " on the map, " +
-                   Fmt.Count(_skins.Count, "gun skin", "gun skins") + ", " + Fmt.Count(_volumes.Off.Count, "screen effect", "screen effects");
+            if (_broken) return Part.Broken("see the warning in the console");
+            return Part.Works(Fmt.Count(_screens.Off.Count, "screen", "screens") + ", " + Fmt.Count(_turning.Off.Count, "turning part", "turning parts") + ", " +
+                              Fmt.Count(_skins.Count, "gun skin", "gun skins") + ", " + Fmt.Count(_volumes.Off.Count, "screen effect", "screen effects"));
         }
     }
 }

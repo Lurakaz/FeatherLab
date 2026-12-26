@@ -85,6 +85,9 @@ namespace FeatherLab
         /// <summary>... and again after this long (seconds), or with twice as many.</summary>
         internal const double TrialAgain = 1800;
 
+        /// <summary>Rounds after which a trial ends without a clear answer (about two minutes).</summary>
+        private const int Rounds = 60;
+
         /// <summary>
         /// Someone who asks "featherlab ready" is about to measure something for a while: what would be looked at again within this
         /// time (seconds) is looked at now, so that it does not get in between.
@@ -340,7 +343,7 @@ namespace FeatherLab
             _arms = arms.ToArray();
             _trialFor = every;
             _trialWith = _awake;
-            _trial = new FrameTrial(_arms.Length);
+            _trial = new FrameTrial(_arms.Length, Rounds);
             _waits = false;
             _seen = FrameClock.Whole;
         }
@@ -374,8 +377,7 @@ namespace FeatherLab
             _verdict = _verdicts[every] = v;
             _trial = null;
             if (!news) return;
-            Log.Info((v.Use == null ? "Players stay animated in every frame: leaving frames out saves nothing on this server" : "Players are animated in every " + Nth(every) + " frame from now on: " + What(v)) +
-                     " (measured with " + v.With.ToString(Fmt.C) + " players).");
+            Log.Info("Players' animation: " + (v.Use == null ? "in every frame, because leaving frames out saves nothing on this server" : "in every " + Nth(every) + " frame from now on. " + What(v)) + ".");
         }
 
         /// <summary>The way that saves the most, if that is worth anything.</summary>
@@ -393,10 +395,16 @@ namespace FeatherLab
 
         private string What(Verdict v)
         {
-            double saved = v.Saved[Array.IndexOf(_ways, v.Use)];
-            return saved > 0
-                ? "that saves " + Fmt.F(saved, "0.00") + " of the " + Fmt.F(v.Full, "0.00") + " ms the main thread works per frame"
-                : "that costs the main thread " + Fmt.F(-saved, "0.00") + " of " + Fmt.F(v.Full, "0.00") + " ms per frame, and saves the other threads most of the animation";
+            return Saves(v)
+                ? "That saves " + Fmt.F(v.Saved[Array.IndexOf(_ways, v.Use)], "0.0") + " of the main thread's " + Fmt.F(v.Full, "0.0") + " ms per frame"
+                : "That makes no difference to the main thread that could be measured, but it saves the other threads most of the animation";
+        }
+
+        /// <summary>Whether the main thread certainly gains by it. Less than its own uncertainty is nothing to boast about.</summary>
+        private bool Saves(Verdict v)
+        {
+            int i = Array.IndexOf(_ways, v.Use);
+            return v.Saved[i] > 2 * v.Error[i];
         }
 
         internal static string Nth(int every)
@@ -644,6 +652,13 @@ namespace FeatherLab
             return true;
         }
 
+        private string DoingRate()
+        {
+            WayInfo proof = _proof;
+            return (_rate <= 1 ? "frame" : Nth(_rate) + " frame (" + _ways[(int)_way - 1].Name + ")") +
+                   (_subject == null || proof == null ? "" : ", one of them to check that the animation goes on properly (" + proof.Name + ")");
+        }
+
         private string PendingRate(int every)
         {
             if (Measuring) return "measuring what it saves to animate the players in every " + Nth(every) + " frame (round " + (_trial.Rounds + 1).ToString(Fmt.C) + ")";
@@ -656,25 +671,24 @@ namespace FeatherLab
             return _awake >= Enough && FrameClock.Installed ? "about to measure what it saves to animate the players in every " + Nth(every) + " frame" : null;
         }
 
-        private string DescribeRate(int every)
+        /// <summary>How often the ones who are awake are animated.</summary>
+        private string TellRate(int every)
         {
-            string text = "; everyone else in every ";
+            const string text = "the others in every ";
             if (every <= 1) return text + "frame";
-            if (Measuring) return text + "frame and every " + Nth(every) + " in turns, to measure what that saves (round " + (_trial.Rounds + 1).ToString(Fmt.C) + ")";
+            if (Measuring) return text + "frame or every " + Nth(every) + ", measuring what that saves (round " + (_trial.Rounds + 1).ToString(Fmt.C) + ")";
             Verdict v = _verdicts[every];
-            if (v == null)
-            {
-                for (int i = 0; i < _ways.Length; i++)
-                    if (_ways[i].Pace == Pace.Unknown) return text + "frame until a first player has shown that the animation goes on properly at a lower rate";
-                if (!FrameClock.Installed) return text + "frame, because it cannot be measured here whether a lower rate saves anything";
-                return text + "frame until " + (_awake < Enough ? Enough.ToString(Fmt.C) + " are awake: then FeatherLab measures" : "FeatherLab has measured") + " whether a lower rate saves anything";
-            }
-            return text + (v.Use == null ? "frame: a lower rate saves nothing on this server" : Nth(every) + " frame, " + What(v)) +
-                   " (measured with " + v.With.ToString(Fmt.C) + " players)";
+            if (v != null)
+                return v.Use == null ? text + "frame: less saves nothing here"
+                                     : text + Nth(every) + " frame" + (Saves(v) ? ", saving " + Fmt.F(v.Saved[Array.IndexOf(_ways, v.Use)], "0.0") + " of " + Fmt.F(v.Full, "0.0") + " ms per frame" : " (only other threads gain by that)");
+            for (int i = 0; i < _ways.Length; i++)
+                if (_ways[i].Pace == Pace.Unknown) return text + "frame; a lower rate is still being tried out";
+            if (!FrameClock.Installed) return text + "frame; what less saves cannot be measured here";
+            return text + "frame; what less saves is measured " + (_awake < Enough ? "from " + Enough.ToString(Fmt.C) + " awake ones on" : "in a moment");
         }
 
-        /// <summary>What each way did in the trial, for the status; null before there was one.</summary>
-        public string DescribeWays(Settings s)
+        /// <summary>What each way did in the trial, for the data log; null before there was one.</summary>
+        public string TellWays(Settings s)
         {
             Verdict v = _broken || s.PlayerAnimationEvery <= 1 ? null : _verdicts[s.PlayerAnimationEvery];
             if (v == null) return null;
@@ -682,9 +696,9 @@ namespace FeatherLab
             for (int i = 0; i < each.Length; i++)
             {
                 WayInfo w = _ways[i];
-                each[i] = w.Name + ": " + (w.Pace == Pace.Lost ? w.Lost : double.IsNaN(v.Saved[i]) ? "not measured" : (v.Saved[i] > 0 ? "" : "-") + Fmt.F(Math.Abs(v.Saved[i]), "0.00") + " ms saved (+-" + Fmt.F(2 * v.Error[i], "0.00") + ")");
+                each[i] = w.Name + " " + (w.Pace == Pace.Lost ? "(" + w.Lost + ")" : double.IsNaN(v.Saved[i]) ? "not measured" : (v.Saved[i] > 0 ? "" : "-") + Fmt.F(Math.Abs(v.Saved[i]), "0.00") + " (+-" + Fmt.F(2 * v.Error[i], "0.00") + ")");
             }
-            return "every " + Nth(s.PlayerAnimationEvery) + " frame against every frame (" + Fmt.F(v.Full, "0.00") + " ms), " + string.Join("; ", each);
+            return "every " + Nth(s.PlayerAnimationEvery) + " frame instead of every frame (" + Fmt.F(v.Full, "0.00") + " ms) saves: " + string.Join(", ", each) + " ms";
         }
     }
 }

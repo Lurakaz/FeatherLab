@@ -133,6 +133,12 @@ public enum PlayerPermissions : ulong
 }
 
 /// <summary>Command sender with a set of permissions (the game's ServerConsoleSender has all of them).</summary>
+/// <summary>The server console, and somebody in Remote Admin: FeatherLab answers each in its own look.</summary>
+public class ServerConsoleSender : FakeSender { }
+namespace RemoteAdmin
+{
+    public class PlayerCommandSender : FakeSender { }
+}
 public class FakeSender : CommandSystem.ICommandSender
 {
     public PlayerPermissions Perms;
@@ -405,7 +411,7 @@ namespace InventorySystem.Items.Firearms.Ammo
 
 namespace PlayerRoles.PlayableScps.Scp079
 {
-    public class Scp079Role : PlayerRoles.PlayerRoleBase
+    public partial class Scp079Role : PlayerRoles.PlayerRoleBase
 #if !NO_079
         , PlayerRoles.ICameraController
 #endif

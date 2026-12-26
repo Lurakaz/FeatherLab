@@ -46,7 +46,7 @@ public static partial class Harness
         string text = LogText();
         string[] files = Directory.GetFiles(LogFolder);
         Check(files.Length == 1 && System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(files[0]), "^FeatherLab_\\d{4}-\\d\\d-\\d\\d_\\d\\d-\\d\\d-\\d\\d\\.log$"), "one file, named after the moment (" + string.Join(", ", files.Select(Path.GetFileName).ToArray()) + ")");
-        Check(text.StartsWith("# FeatherLab's data log.") && text.Contains(" featherlab=" + Version + "/") && text.Contains(" machine Harness CPU, 8 threads, 16384 MB, Harness OS\n") && text.Contains(" plugins none\n"), "the beginning: versions, machine, plugins");
+        Check(text.StartsWith("# FeatherLab's data log.") && text.Contains(" featherlab=" + Version + "/") && text.Contains(" machine Harness CPU, 8 threads, 16384 MB, Harness OS, worker threads ") && text.Contains(", garbage collection in one go, no word about waiting for a processor\n") && text.Contains(" plugins none\n"), "the beginning: versions, machine, plugins");
         Check(text.Contains(" settings player updates "), "the settings: " + LogLine(" settings "));
         Check(!text.Contains(" minute "), "no line about the server yet");
         Run(45);
@@ -98,7 +98,7 @@ public static partial class Harness
         said = Command(new FakeSender(), "featherlab", "log");
         Check(LastCommandOk && said.Contains("\n.../configs/7777/FeatherLab/logs/" + Path.GetFileName(files[0]) + "\n") && !said.Contains(LogFolder), "to somebody who may not read the configs only the end of it");
         string st = Status();
-        Check(st.Contains("\nData log: .../configs/7777/FeatherLab/logs/" + Path.GetFileName(files[0]) + ".\n") && !st.Contains(LogFolder), "the status only its end, what comes before can have a name in it: " + st.Split('\n').FirstOrDefault(l => l.StartsWith("Data log")));
+        Check(Row("Data log") == ".../configs/7777/FeatherLab/logs/" + Path.GetFileName(files[0]) && !st.Contains(LogFolder), "the status only its end, what comes before can have a name in it: " + Row("Data log"));
 
         // Single shots: the ones FeatherLab made a difference to, and one in 25 of the others.
         Type shot = T("Hits.Shot");
@@ -142,7 +142,7 @@ public static partial class Harness
         // Off, on, and at the end of the server.
         string first = LogPath;
         Reload(c => SetF(c, "DataLog", false));
-        Check(GetF(T("DataLog"), "Path") == null && Status().Contains("\nData log: off (data_log is off).\n") && ServerEvents.LogSubscribers + PlayerEvents.LogSubscribers == 0 && !Application.FakeHeardByThreads, "switched off: it listens to nothing any more");
+        Check(GetF(T("DataLog"), "Path") == null && Row("Data log") == "off (data_log is off)" && ServerEvents.LogSubscribers + PlayerEvents.LogSubscribers == 0 && !Application.FakeHeardByThreads, "switched off: it listens to nothing any more");
         size = new FileInfo(first).Length;
         Command(new FakeSender(), "featherlab", "log");
         Check(!LastCommandOk, "\"featherlab log\" says so");
@@ -158,7 +158,7 @@ public static partial class Harness
         Check(File.ReadAllText(last).EndsWith(" mark the end\n"), "what was not written yet is, when the plugin is disabled");
         Check(ServerEvents.LogSubscribers + PlayerEvents.LogSubscribers == 0 && !Application.FakeHeardByThreads, "and nothing listens any more");
         Start(c => SetF(c, "DataLog", false));
-        Check(LogPath == null && Logged("data log off.") && ServerEvents.LogSubscribers + PlayerEvents.LogSubscribers == 0, "off from the start: no file, no listeners");
+        Check(LogPath == null && SettingsText.EndsWith("data log off, freeze log on") && ServerEvents.LogSubscribers + PlayerEvents.LogSubscribers == 0, "off from the start: no file, no listeners");
 
         // Its size.
         Directory.Delete(LogFolder, true);
@@ -180,7 +180,7 @@ public static partial class Harness
         // A folder nobody may write in, at the start and later.
         ConfigurationLoader.FakeThrow = true;
         Start();
-        Check(LoggedCount("data_log is off until the next restart: its file could not be written.") == 1 && Status().Contains("\nData log: off until the next restart (its file could not be written).\n"), "no folder: off, with a warning");
+        Check(LoggedCount("data_log is off until the next restart: its file could not be written.") == 1 && Row("Data log") == "does not work: its file could not be written; it is off until the next restart", "no folder: off, with a warning");
         Human(V(0, 0, 0)); Run(20);
         Check(Convert.ToInt64(GetF(GetF(Monitor, "Round"), "Frames")) > 100, "everything else goes on (" + GetF(GetF(Monitor, "Round"), "Frames") + " frames measured)");
         ConfigurationLoader.FakeThrow = false;
@@ -188,7 +188,7 @@ public static partial class Harness
         SetF(log, "_path", Path.Combine(Path.Combine(LogFolder, "not there"), "x.log"));
         for (int i = 0; i < 40 && !Logged("data_log is off"); i++) { Run(1); WaitForLog(); }
         Human(V(0, 0, 0)); Run(60); Frame(0.3); Run(3); Frame(0.3); Run(60);
-        Check(LoggedCount("data_log is off until the next restart: its file could not be written.") == 1 && Status().Contains("Data log: off until the next restart"), "a disk that is gone: off, with a warning");
+        Check(LoggedCount("data_log is off until the next restart: its file could not be written.") == 1 && Row("Data log").StartsWith("does not work: "), "a disk that is gone: off, with a warning");
         Check(((System.Text.StringBuilder)GetF(log, "Text")).Length == 0, "and nothing piles up in memory");
         LoopAtStart = null;
     }
